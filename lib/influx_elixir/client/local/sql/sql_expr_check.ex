@@ -31,6 +31,7 @@ defmodule InfluxElixir.Client.Local.SQLExprCheck do
     SQLTyped
   }
 
+  import SQLExprType, only: [is_decimal_type: 1]
   require SQLLimits
 
   @type context :: :select | :where | :order_by
@@ -48,9 +49,6 @@ defmodule InfluxElixir.Client.Local.SQLExprCheck do
 
   # What `AND` and `OR` accept: a boolean, or the null literal (typed `Null`).
   @logical ["Boolean", "Null"]
-
-  # What a timestamp has no common type with, as the engine's `CASE` finds it.
-  @not_time ["Boolean", "Int64", "UInt64", "Float64", "Int32", "Int16", "Int8"]
 
   @doc """
   `:ok`, or the error for the operator at the top of `node` (its operands were checked).
@@ -447,8 +445,7 @@ defmodule InfluxElixir.Client.Local.SQLExprCheck do
       "Timestamp(ns)" in [left, right] ->
         timestamp_comparison(op, left, right, context, param?)
 
-      left == "Boolean" != (right == "Boolean") or
-          SQLNativeType.struct?(left) != SQLNativeType.struct?(right) ->
+      incompatible?(left, right) ->
         planner(SQLError.comparison_message(left, SQLExpr.symbol(op), right), context)
 
       true ->
@@ -535,21 +532,14 @@ defmodule InfluxElixir.Client.Local.SQLExprCheck do
   defp uncastable_condition?(type),
     do: type == "Timestamp(ns)" or (is_binary(type) and SQLNativeType.struct?(type))
 
-  # A `CASE operand WHEN ...` whose operand and `WHEN` values, all typed, are a
-  # boolean beside something that is not, or a timestamp beside a number or a
-  # boolean.
+  # A `CASE operand WHEN ...` whose operand and `WHEN` values, all typed, have no common type:
+  # a boolean beside something that is not, a struct beside a non-struct, or a timestamp beside
+  # a number or a boolean.
   @spec uncomparable?(SQLExprType.type() | nil, [SQLExprType.type()]) :: boolean()
-  defp uncomparable?(operand_type, conditions) when is_binary(operand_type) do
+  defp uncomparable?(operand_type, conditions) do
     types = [operand_type | conditions]
-
-    Enum.all?(types, &is_binary/1) and
-      (("Boolean" in types and Enum.any?(types, &(&1 != "Boolean"))) or
-         ("Timestamp(ns)" in types and Enum.any?(types, &(&1 in @not_time))) or
-         (Enum.any?(types, &SQLNativeType.struct?/1) and
-            not Enum.all?(types, &SQLNativeType.struct?/1)))
+    Enum.all?(types, &is_binary/1) and clash?(types)
   end
-
-  defp uncomparable?(_operand_type, _conditions), do: false
 
   # A timestamp compared with text, which the engine parses as a timestamp.
   @spec timestamp_with_text?(SQLExprType.type() | nil, [SQLExprType.type()]) :: boolean()
@@ -755,7 +745,7 @@ defmodule InfluxElixir.Client.Local.SQLExprCheck do
   defp number_family(types) do
     cond do
       "Float64" in types -> :float
-      Enum.any?(types, &(is_binary(&1) and String.starts_with?(&1, "Decimal128"))) -> :decimal
+      Enum.any?(types, &is_decimal_type/1) -> :decimal
       true -> :integer
     end
   end

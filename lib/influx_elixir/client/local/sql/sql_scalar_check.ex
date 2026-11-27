@@ -376,10 +376,8 @@ defmodule InfluxElixir.Client.Local.SQLScalarCheck do
 
   @spec internal_text(atom(), binary()) :: {:internal, binary(), binary(), binary()}
   defp internal_text(name, type) do
-    {:internal,
-     "Expect TypeSignatureClass::Native(LogicalType(Native(String), String)) but received " <>
-       "NativeType::#{SQLNativeType.native(type)}, DataType: #{type}.", Atom.to_string(name),
-     text_candidate(name)}
+    {:internal, expectation("Native(LogicalType(Native(String), String))", type),
+     Atom.to_string(name), text_candidate(name)}
   end
 
   @substr_candidate "substr(str, start_pos, length)"
@@ -508,8 +506,7 @@ defmodule InfluxElixir.Client.Local.SQLScalarCheck do
   end
 
   @spec word(:planning | :matching | :internal | :execution, binary()) :: binary()
-  defp word(kind, head) when kind in [:planning, :matching], do: head
-  defp word(:internal, head), do: SQLError.internal_message(head)
+  defp word(kind, head) when kind in [:planning, :matching, :internal], do: head
   defp word(:execution, head), do: "Execution error: " <> head
 
   # Under a `CAST`, an `ORDER BY` and the like the message is its first

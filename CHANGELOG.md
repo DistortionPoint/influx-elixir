@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- **Consolidated duplicate helpers across `Client.Local` (`SQLExprCheck`, `SQLQuery`, and `SQLScalarCheck`).**
+  Reused `deep_statement/1`, `scrubbed/1`, `bare_statement/1`, and `dml_error/4` across `query_sql/3` and `execute_sql/3` in `SQLQuery` (removing `scrubbed_sql/5` and `delete_error/3`), reused `clash?/1`, `incompatible?/2`, and `SQLExprType.is_decimal_type/1` in `SQLExprCheck.uncomparable?/2`, `SQLExprCheck.comparison/5`, and `SQLExprCheck.number_family/1` (removing `@not_time` and covering `Decimal128` operands in `CASE operand WHEN`), and reused `expectation/2` in `SQLScalarCheck.internal_text/2`.
+
 ## [0.1.74] - 2026-11-26
 
 ### Fixed

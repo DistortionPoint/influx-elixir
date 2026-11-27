@@ -46,34 +46,15 @@ defmodule InfluxElixir.Client.Local.SQLQuery do
   @spec answer_sql(conn(), binary(), binary(), QueryParams.t(), keyword()) ::
           InfluxElixir.Client.query_result()
   defp answer_sql(%{table: table} = conn, database, sql, params, opts) do
-    case SQLSyntax.deep_refusal(sql) do
-      nil ->
-        scrubbed_sql(conn, database, sql, params, opts)
-
-      error ->
+    with :ok <- deep_statement(sql),
+         {:ok, statement} <- scrubbed(sql),
+         :ok <- bare_statement(sql) do
+      answer_statement(conn, {database, sql, statement}, params, opts)
+    else
+      {:error, error} ->
         Format.answer(
           Scope.query_format(opts),
           fn -> with :ok <- Scope.database_exists(table, database), do: {:error, error} end,
-          database,
-          params
-        )
-    end
-  end
-
-  @spec scrubbed_sql(conn(), binary(), binary(), QueryParams.t(), keyword()) ::
-          InfluxElixir.Client.query_result()
-  defp scrubbed_sql(%{table: table} = conn, database, sql, params, opts) do
-    case SQLLexer.scrub(sql) do
-      {:ok, statement} ->
-        answer_statement(conn, {database, sql, statement}, params, opts)
-
-      {:error, reason} ->
-        Format.answer(
-          Scope.query_format(opts),
-          fn ->
-            with :ok <- Scope.database_exists(table, database),
-                 do: {:error, parsed(sql, reason)}
-          end,
           database,
           params
         )
@@ -83,27 +64,17 @@ defmodule InfluxElixir.Client.Local.SQLQuery do
   @spec answer_statement(conn(), {binary(), binary(), binary()}, QueryParams.t(), keyword()) ::
           InfluxElixir.Client.query_result()
   defp answer_statement(%{table: table} = conn, {database, sql, statement}, params, opts) do
-    cond do
-      error = SQLStatement.error(sql) ->
-        Format.answer(
-          Scope.query_format(opts),
-          fn -> with :ok <- Scope.database_exists(table, database), do: {:error, error} end,
-          database,
-          params
-        )
-
-      statement_kind(statement) == :query ->
-        Format.answer(
-          Scope.query_format(opts),
-          fn -> query_database(table, database, {sql, statement}, params) end,
-          database,
-          params
-        )
-
-      true ->
-        with :ok <- Format.check(Scope.query_format(opts), database, params) do
-          execute_sql(conn, sql, opts)
-        end
+    if statement_kind(statement) == :query do
+      Format.answer(
+        Scope.query_format(opts),
+        fn -> query_database(table, database, {sql, statement}, params) end,
+        database,
+        params
+      )
+    else
+      with :ok <- Format.check(Scope.query_format(opts), database, params) do
+        execute_sql(conn, sql, opts)
+      end
     end
   end
 
@@ -230,18 +201,8 @@ defmodule InfluxElixir.Client.Local.SQLQuery do
         :delete when profile == :v3_enterprise ->
           enterprise_delete(table, database, sql, trimmed)
 
-        :delete ->
-          {:error, delete_error(table, database, sql)}
-
-        kind when kind in [:insert, :update] ->
-          {:error,
-           SQLDml.error(
-             kind,
-             sql,
-             Store.measurements(table, database),
-             &table_columns(table, database, &1),
-             &plan_operand(table, database, &1, &2)
-           )}
+        kind when kind in [:delete, :insert, :update] ->
+          {:error, dml_error(table, database, kind, sql)}
 
         {:planning, message} ->
           {:error, SQLError.planning(message)}
@@ -453,12 +414,12 @@ defmodule InfluxElixir.Client.Local.SQLQuery do
     end)
   end
 
-  # The planner reads a `DELETE` as it reads an `UPDATE`: its table by the same resolver and
-  # its `WHERE` against the table's columns (`SQLDml`).
-  @spec delete_error(Store.t(), binary(), binary()) :: map()
-  defp delete_error(table, database, statement) do
+  # The planner reads a `DELETE`, `INSERT`, or `UPDATE`: its table by the same resolver and
+  # its clauses against the table's columns (`SQLDml`).
+  @spec dml_error(Store.t(), binary(), :delete | :insert | :update, binary()) :: map()
+  defp dml_error(table, database, kind, statement) do
     SQLDml.error(
-      :delete,
+      kind,
       statement,
       Store.measurements(table, database),
       &table_columns(table, database, &1),
@@ -471,7 +432,7 @@ defmodule InfluxElixir.Client.Local.SQLQuery do
   @spec enterprise_delete(Store.t(), binary(), binary(), binary()) ::
           {:ok, map()} | {:error, term()}
   defp enterprise_delete(table, database, sql, trimmed) do
-    case delete_error(table, database, sql) do
+    case dml_error(table, database, :delete, sql) do
       %{body: "SQL error: ParserError" <> _rest} = error ->
         {:error, error}
 
