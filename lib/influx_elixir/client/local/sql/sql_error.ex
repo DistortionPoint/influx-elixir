@@ -24,6 +24,14 @@ defmodule InfluxElixir.Client.Local.SQLError do
   @spec refusal(binary()) :: t()
   def refusal(message), do: %{status: 400, body: "Client.Local: " <> message}
 
+  @doc "Throws `{:query_error, refusal(message)}`."
+  @spec throw_refusal(binary()) :: no_return()
+  def throw_refusal(message), do: throw({:query_error, refusal(message)})
+
+  @doc "Throws `{:query_error, closed()}`."
+  @spec throw_closed() :: no_return()
+  def throw_closed, do: throw({:query_error, closed()})
+
   @doc """
   The engine's 405 answer for a feature that is not implemented:
   `This feature is not implemented: <message>`.

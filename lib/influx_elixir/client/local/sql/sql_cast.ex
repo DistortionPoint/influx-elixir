@@ -38,7 +38,7 @@ defmodule InfluxElixir.Client.Local.SQLCast do
   def cast(value, type) do
     case convert(value, type) do
       {:ok, result} -> result
-      :error -> closed()
+      :error -> SQLError.throw_closed()
     end
   end
 
@@ -235,27 +235,13 @@ defmodule InfluxElixir.Client.Local.SQLCast do
     bits = bits(type)
     nanoseconds = DateTime.to_unix(time, :microsecond) * 1000
 
-    if bits in [8, 16, 32] and
-         (nanoseconds >= Bitwise.bsl(1, bits - 1) + 1000 or
-            nanoseconds < -Bitwise.bsl(1, bits - 1) - 1000),
+    if bits in [8, 16, 32] and not fits?(nanoseconds, bits) and
+         not fits?(nanoseconds + 999, bits),
        do: :error,
-       else: refuse_timestamp()
+       else:
+         SQLError.throw_refusal(
+           "a CAST of a timestamp: the engine casts its nanoseconds, which the double keeps " <>
+             "only to the microsecond"
+         )
   end
-
-  @spec refuse_timestamp() :: no_return()
-  defp refuse_timestamp do
-    throw(
-      {:query_error,
-       SQLError.refusal(
-         "a CAST of a timestamp: the engine casts its nanoseconds, which the double keeps " <>
-           "only to the microsecond"
-       )}
-    )
-  end
-
-  # The shape Client.HTTP gives a query the engine fails mid-response (and
-  # Format gives a nested value in CSV), so code matching on it holds
-  # against both clients.
-  @spec closed() :: no_return()
-  defp closed, do: throw({:query_error, SQLError.closed()})
 end

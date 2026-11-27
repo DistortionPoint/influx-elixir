@@ -31,6 +31,7 @@ defmodule InfluxElixir.Client.Local.SQLScalar do
 
   alias InfluxElixir.Client.Local.{SQLCompare, SQLError, SQLLimits, SQLNumber}
 
+  import SQLError, only: [throw_closed: 0, throw_refusal: 1]
   require SQLLimits
 
   @names %{
@@ -148,7 +149,7 @@ defmodule InfluxElixir.Client.Local.SQLScalar do
     length = if count, do: SQLNumber.integer_of(count)
 
     if not is_nil(length) and (start == SQLLimits.int64_min() or length < 0),
-      do: closed(),
+      do: throw_closed(),
       else: slice(text, start, length)
   end
 
@@ -200,13 +201,15 @@ defmodule InfluxElixir.Client.Local.SQLScalar do
 
   @spec power(term(), term()) :: term()
   defp power(base, exponent) when is_integer(base) and is_integer(exponent) do
-    if exponent < 0 or exponent > @u32_max, do: closed(), else: checked_power(base, exponent)
+    if exponent < 0 or exponent > @u32_max,
+      do: throw_closed(),
+      else: checked_power(base, exponent)
   end
 
   defp power(base, exponent) do
     if tagged?(base) or tagged?(exponent),
       do:
-        refused(
+        throw_refusal(
           "pow of an unsigned or narrow integer, or a decimal: the engine's coercion for it " <>
             "is not modelled"
         ),
@@ -217,13 +220,13 @@ defmodule InfluxElixir.Client.Local.SQLScalar do
   defp tagged?(value), do: is_tuple(value)
 
   @spec checked_power(integer(), non_neg_integer()) :: integer()
-  defp checked_power(base, exponent) when abs(base) >= 2 and exponent > 64, do: closed()
+  defp checked_power(base, exponent) when abs(base) >= 2 and exponent > 64, do: throw_closed()
 
   defp checked_power(base, exponent) do
     result = Integer.pow(base, exponent)
 
     if result < SQLLimits.int64_min() or result > SQLLimits.int64_max(),
-      do: closed(),
+      do: throw_closed(),
       else: result
   end
 
@@ -236,7 +239,7 @@ defmodule InfluxElixir.Client.Local.SQLScalar do
   end
 
   defp float_power(_base, _exponent),
-    do: refused("pow of an infinity or a NaN: the engine's result for it is not modelled")
+    do: throw_refusal("pow of an infinity or a NaN: the engine's result for it is not modelled")
 
   # `:math.pow/2` raises where Rust's `powf` answers: an overflow is an
   # infinity, a negative base with a fractional exponent a NaN.
@@ -246,10 +249,4 @@ defmodule InfluxElixir.Client.Local.SQLScalar do
       do: :nan,
       else: if(base < 0 and rem(trunc(exponent), 2) != 0, do: :neg_inf, else: :inf)
   end
-
-  @spec closed() :: no_return()
-  defp closed, do: throw({:query_error, SQLError.closed()})
-
-  @spec refused(binary()) :: no_return()
-  defp refused(message), do: throw({:query_error, SQLError.refusal(message)})
 end

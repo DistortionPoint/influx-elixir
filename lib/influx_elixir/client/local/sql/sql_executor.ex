@@ -905,7 +905,7 @@ defmodule InfluxElixir.Client.Local.SQLExecutor do
   # first row it bins (verified); with no rows it answers none.
   @spec bucket_start(point(), non_neg_integer() | nil) :: integer() | nil
   defp bucket_start(_point, nil), do: nil
-  defp bucket_start(_point, 0), do: throw({:query_error, SQLError.closed()})
+  defp bucket_start(_point, 0), do: SQLError.throw_closed()
   defp bucket_start(%{timestamp: nil}, _interval_ns), do: 0
 
   defp bucket_start(%{timestamp: ts}, interval_ns),

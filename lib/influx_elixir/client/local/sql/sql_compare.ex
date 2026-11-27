@@ -63,7 +63,7 @@ defmodule InfluxElixir.Client.Local.SQLCompare do
   # A value that is no boolean reaches a negation the type check did not see (the type of an
   # expression it has none for): the double declines it, and does not fail on it.
   def negate(_value),
-    do: throw({:query_error, SQLError.refusal("NOT of a value the double has no type for")})
+    do: SQLError.throw_refusal("NOT of a value the double has no type for")
 
   @doc "Three-valued SQL `AND`: `false` if either is `false`, `true` if both are `true`, `nil` otherwise."
   @spec both(boolean() | nil, boolean() | nil) :: boolean() | nil
@@ -124,8 +124,9 @@ defmodule InfluxElixir.Client.Local.SQLCompare do
   defp order_matches?(order, :gte), do: order != :lt
   defp order_matches?(order, :lte), do: order != :gt
 
+  @doc "Parses `text` as a nanosecond timestamp, or throws `{:query_error, error}`."
   @spec timestamp_ns!(binary()) :: integer()
-  defp timestamp_ns!(text) do
+  def timestamp_ns!(text) do
     case SQLTime.timestamp_ns(text) do
       {:ok, ns} -> ns
       {:error, error} -> throw({:query_error, error})
@@ -144,13 +145,10 @@ defmodule InfluxElixir.Client.Local.SQLCompare do
   @spec wide_float(term()) :: :ok
   defp wide_float(value)
        when value in [:inf, :neg_inf] or (is_float(value) and abs(value) > 1.0e20) do
-    throw(
-      {:query_error,
-       SQLError.refusal(
-         "a decimal expression compared with a float past 1e20 in a column: the engine fails " <>
-           "its cast of the float to the decimal's type, past a size that depends on the " <>
-           "decimal's precision, which is not modelled"
-       )}
+    SQLError.throw_refusal(
+      "a decimal expression compared with a float past 1e20 in a column: the engine fails " <>
+        "its cast of the float to the decimal's type, past a size that depends on the " <>
+        "decimal's precision, which is not modelled"
     )
   end
 

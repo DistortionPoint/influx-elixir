@@ -223,7 +223,7 @@ defmodule InfluxElixir.Client.Local.SQLBatch do
 
     case outcome(result) do
       :answer -> Enum.reverse(result.kept)
-      :closed -> throw({:query_error, SQLError.closed()})
+      :closed -> SQLError.throw_closed()
       :refuse -> throw({:query_error, refusal()})
     end
   end

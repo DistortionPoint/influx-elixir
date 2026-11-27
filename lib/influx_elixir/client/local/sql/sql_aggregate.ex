@@ -50,7 +50,7 @@ defmodule InfluxElixir.Client.Local.SQLAggregate do
   @spec reduce_columns([SQLSelect.column()], points(), integer() | nil | :scalar) :: map()
   defp reduce_columns(columns, points, bucket_ts) do
     if points == [] and distinct_literal_quirk?(columns) do
-      throw({:query_error, SQLError.refusal(@distinct_literal)})
+      SQLError.throw_refusal(@distinct_literal)
     end
 
     Enum.reduce(columns, %{}, fn column, row ->
@@ -268,12 +268,9 @@ defmodule InfluxElixir.Client.Local.SQLAggregate do
   defp average([first | _rest] = values) do
     cond do
       match?({:dec, _coefficient, _scale}, first) ->
-        throw(
-          {:query_error,
-           SQLError.refusal(
-             "AVG of a decimal (an Int64 with a UInt64, or a division of one): the engine " <>
-               "gives it four more places than the double models"
-           )}
+        SQLError.throw_refusal(
+          "AVG of a decimal (an Int64 with a UInt64, or a division of one): the engine " <>
+            "gives it four more places than the double models"
         )
 
       integer_values?(values) ->
@@ -381,7 +378,7 @@ defmodule InfluxElixir.Client.Local.SQLAggregate do
 
     # The engine cannot order a tag: it closes the connection (verified).
     if kind in [:min, :max] and Enum.any?(candidates, &Map.has_key?(&1.tags, field)),
-      do: throw({:query_error, SQLError.closed()})
+      do: SQLError.throw_closed()
 
     case pick(kind, candidates, field, ordering) do
       nil -> nil

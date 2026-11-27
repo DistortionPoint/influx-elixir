@@ -8,8 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
-- **Consolidated duplicate helpers across `Client.Local` (`SQLExprCheck`, `SQLQuery`, and `SQLScalarCheck`).**
-  Reused `deep_statement/1`, `scrubbed/1`, `bare_statement/1`, and `dml_error/4` across `query_sql/3` and `execute_sql/3` in `SQLQuery` (removing `scrubbed_sql/5` and `delete_error/3`), reused `clash?/1`, `incompatible?/2`, and `SQLExprType.is_decimal_type/1` in `SQLExprCheck.uncomparable?/2`, `SQLExprCheck.comparison/5`, and `SQLExprCheck.number_family/1` (removing `@not_time` and covering `Decimal128` operands in `CASE operand WHEN`), and reused `expectation/2` in `SQLScalarCheck.internal_text/2`.
+- **Consolidated duplicate helpers across `Client.Local` (`SQLAggregate`, `SQLBatch`, `SQLCast`, `SQLCompare`, `SQLError`, `SQLEval`, `SQLExecutor`, `SQLExprCheck`, `SQLFunctions`, `SQLNumber`, `SQLQuery`, `SQLScalar`, and `SQLScalarCheck`).**
+  Added `SQLError.throw_refusal/1` and `SQLError.throw_closed/0` for reuse across `SQLAggregate`, `SQLBatch`, `SQLCast`, `SQLCompare`, `SQLEval`, `SQLExecutor`, `SQLFunctions`, `SQLNumber`, and `SQLScalar` (removing `closed/0`, `refused/1`, and `refuse_timestamp/0`), exposed `SQLCompare.timestamp_ns!/1` for reuse in `SQLEval` (removing `SQLEval.time_distinct/2`), extracted `null_log_value/2` in `SQLEval` and `signed_float/2` in `SQLFunctions` (removing `SQLFunctions.toward_zero/1`), reused `fits?/2` in `SQLCast.timestamp/2`, reused `deep_statement/1`, `scrubbed/1`, `bare_statement/1`, and `dml_error/4` across `query_sql/3` and `execute_sql/3` in `SQLQuery` (removing `scrubbed_sql/5` and `delete_error/3`), reused `clash?/1`, `incompatible?/2`, and `SQLExprType.is_decimal_type/1` in `SQLExprCheck.uncomparable?/2`, `SQLExprCheck.comparison/5`, and `SQLExprCheck.number_family/1` (removing `@not_time` and covering `Decimal128` operands in `CASE operand WHEN`), and reused `expectation/2` in `SQLScalarCheck.internal_text/2`.
 
 ## [0.1.74] - 2026-11-26
 

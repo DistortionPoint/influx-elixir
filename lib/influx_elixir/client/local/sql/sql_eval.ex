@@ -24,8 +24,7 @@ defmodule InfluxElixir.Client.Local.SQLEval do
     SQLNumber,
     SQLPlan,
     SQLRow,
-    SQLScalar,
-    SQLTime
+    SQLScalar
   }
 
   @boolean_nodes [:not, :is_null, :is_bool, :is_distinct]
@@ -111,7 +110,7 @@ defmodule InfluxElixir.Client.Local.SQLEval do
       typed_null_base?(base, point) -> typed_null_log(argument, point)
       SQLExpr.constant?(base) -> call_function(call, point)
       base == argument -> 1.0
-      without_cast(base) == without_cast(argument) -> throw({:query_error, log_cast_refusal()})
+      without_cast(base) == without_cast(argument) -> log_cast_refusal()
       true -> call_function(call, point)
     end
   end
@@ -129,11 +128,11 @@ defmodule InfluxElixir.Client.Local.SQLEval do
   # instant the point holds to the nanosecond.
   defp eval_boolean({:is_distinct, {:field, "time"}, {:lit, text}, negated}, point)
        when is_binary(text) and is_integer(point.timestamp),
-       do: time_distinct(text, point.timestamp) != negated
+       do: point.timestamp != SQLCompare.timestamp_ns!(text) != negated
 
   defp eval_boolean({:is_distinct, {:lit, text}, {:field, "time"}, negated}, point)
        when is_binary(text) and is_integer(point.timestamp),
-       do: time_distinct(text, point.timestamp) != negated
+       do: point.timestamp != SQLCompare.timestamp_ns!(text) != negated
 
   defp eval_boolean({:is_distinct, left, right, negated}, point) do
     distinct =
@@ -145,14 +144,6 @@ defmodule InfluxElixir.Client.Local.SQLEval do
       end
 
     distinct != negated
-  end
-
-  @spec time_distinct(binary(), integer()) :: boolean()
-  defp time_distinct(text, timestamp) do
-    case SQLTime.timestamp_ns(text) do
-      {:ok, instant} -> timestamp != instant
-      {:error, error} -> throw({:query_error, error})
-    end
   end
 
   @spec eval_predicate(SQLExpr.t(), SQLRow.point()) :: value()
@@ -219,7 +210,7 @@ defmodule InfluxElixir.Client.Local.SQLEval do
     case eval(inner, point) do
       nil -> nil
       # The engine cannot negate a timestamp and closes the connection (verified).
-      %DateTime{} -> throw({:query_error, SQLError.closed()})
+      %DateTime{} -> SQLError.throw_closed()
       value -> if SQLNumber.numeric?(value), do: SQLNumber.negate(value, SQLExpr.constant?(inner))
     end
   end
@@ -364,9 +355,9 @@ defmodule InfluxElixir.Client.Local.SQLEval do
 
   # The cast of a column to a float is dropped for an integer and kept for a float, which
   # a value does not tell.
-  @spec log_cast_refusal() :: SQLError.t()
+  @spec log_cast_refusal() :: no_return()
   defp log_cast_refusal do
-    SQLError.refusal(
+    SQLError.throw_refusal(
       "log of an expression and its cast to a float: whether the engine folds it to 1.0 " <>
         "depends on the column's type"
     )
@@ -389,18 +380,9 @@ defmodule InfluxElixir.Client.Local.SQLEval do
   @spec log_zero(SQLExpr.t(), SQLExpr.t(), SQLRow.point()) :: value()
   defp log_zero(call, base, point) do
     cond do
-      not SQLExpr.constant?(base) ->
-        0.0
-
-      not is_nil(eval(base, point)) ->
-        call_function(call, point)
-
-      true ->
-        case SQLExprType.constant_type(base) do
-          "Null" -> nil
-          :unknown -> throw({:query_error, log_null_refusal()})
-          _typed -> 0.0
-        end
+      not SQLExpr.constant?(base) -> 0.0
+      not is_nil(eval(base, point)) -> call_function(call, point)
+      true -> null_log_value(base, 0.0)
     end
   end
 
@@ -415,20 +397,23 @@ defmodule InfluxElixir.Client.Local.SQLEval do
   # argument, one (verified); with any other number the connection closes.
   @spec typed_null_log(SQLExpr.t(), SQLRow.point()) :: value()
   defp typed_null_log(argument, point) do
-    if SQLExpr.constant?(argument) and is_nil(eval(argument, point)) do
-      case SQLExprType.constant_type(argument) do
-        "Null" -> nil
-        :unknown -> throw({:query_error, log_null_refusal()})
-        _typed -> 1.0
-      end
-    else
-      throw({:query_error, log_null_refusal()})
+    if SQLExpr.constant?(argument) and is_nil(eval(argument, point)),
+      do: null_log_value(argument, 1.0),
+      else: log_null_refusal()
+  end
+
+  @spec null_log_value(SQLExpr.t(), float()) :: float() | nil
+  defp null_log_value(expr, value) do
+    case SQLExprType.constant_type(expr) do
+      "Null" -> nil
+      :unknown -> log_null_refusal()
+      _typed -> value
     end
   end
 
-  @spec log_null_refusal() :: SQLError.t()
+  @spec log_null_refusal() :: no_return()
   defp log_null_refusal do
-    SQLError.refusal(
+    SQLError.throw_refusal(
       "log of a typed NULL base and a number other than one: the engine closes the connection " <>
         "or folds it in a way the double has not read"
     )

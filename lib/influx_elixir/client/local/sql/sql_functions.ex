@@ -106,15 +106,15 @@ defmodule InfluxElixir.Client.Local.SQLFunctions do
        do: SQLScalar.compute(name, args)
 
   defp compute(name, _args) when name in [:coalesce, :nullif, :greatest, :least],
-    do: throw({:query_error, SQLError.refusal("#{name} with that many arguments")})
+    do: SQLError.throw_refusal("#{name} with that many arguments")
 
   # The magnitude of the `Int64` minimum overflows, whether the engine folds
   # a constant or reads a column (verified): it closes the connection.
-  defp compute(:abs, [SQLLimits.int64_min()]), do: closed()
+  defp compute(:abs, [SQLLimits.int64_min()]), do: SQLError.throw_closed()
 
   defp compute(:abs, [{:int, bits, x}]) do
     if x == SQLNumber.minimum(bits),
-      do: closed(),
+      do: SQLError.throw_closed(),
       else: {:int, bits, Kernel.abs(x)}
   end
 
@@ -133,7 +133,7 @@ defmodule InfluxElixir.Client.Local.SQLFunctions do
   defp compute(:round, [x, scale]) do
     if SQLCast.fits?(scale, 32),
       do: scaled(SQLNumber.to_float(x), scale),
-      else: closed()
+      else: SQLError.throw_closed()
   end
 
   # With a scale `trunc` rounds, exactly as `round` does (verified over a
@@ -162,16 +162,8 @@ defmodule InfluxElixir.Client.Local.SQLFunctions do
 
   @spec truncate(float() | SQLNumber.special()) :: float() | SQLNumber.special()
   defp truncate(x) when x == 0, do: 0.0
-  defp truncate(x) when is_float(x), do: toward_zero(x)
+  defp truncate(x) when is_float(x), do: signed_float(Kernel.trunc(x), x)
   defp truncate(special), do: special
-
-  @spec toward_zero(float()) :: float()
-  defp toward_zero(x) do
-    case Kernel.trunc(x) do
-      0 -> if SQLNumber.negative_float?(x), do: -0.0, else: 0.0
-      n -> n * 1.0
-    end
-  end
 
   # DataFusion scales, rounds half away from zero (as `Kernel.round/1`
   # does) and scales back, in IEEE doubles: `x * 10^scale` that overflows is
@@ -191,14 +183,12 @@ defmodule InfluxElixir.Client.Local.SQLFunctions do
   # Half away from zero, `Kernel.round/1`'s way, but a zero keeps the sign of
   # the number it came from (`round(-0.3)` is `-0.0`, as in IEEE; verified).
   @spec round_away(float() | SQLNumber.special()) :: float() | SQLNumber.special()
-  defp round_away(x) when is_float(x) do
-    case Kernel.round(x) do
-      0 -> if SQLNumber.negative_float?(x), do: -0.0, else: 0.0
-      n -> n * 1.0
-    end
-  end
-
+  defp round_away(x) when is_float(x), do: signed_float(Kernel.round(x), x)
   defp round_away(special), do: special
+
+  @spec signed_float(integer(), float()) :: float()
+  defp signed_float(0, x), do: if(SQLNumber.negative_float?(x), do: -0.0, else: 0.0)
+  defp signed_float(n, _x), do: n * 1.0
 
   @spec signature(:round | :trunc) :: binary()
   defp signature(:round), do: @round_signature
@@ -315,7 +305,4 @@ defmodule InfluxElixir.Client.Local.SQLFunctions do
     do: "trunc(Float32, Int64)\n\ttrunc(Float64, Int64)\n\ttrunc(Float64)\n\ttrunc(Float32)"
 
   defp candidates(name), do: "#{name}(Float64/Float32)"
-
-  @spec closed() :: no_return()
-  defp closed, do: throw({:query_error, SQLError.closed()})
 end

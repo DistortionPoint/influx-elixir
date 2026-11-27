@@ -33,6 +33,7 @@ defmodule InfluxElixir.Client.Local.SQLNumber do
 
   alias InfluxElixir.Client.Local.{SQLError, SQLLimits}
 
+  import SQLError, only: [throw_closed: 0, throw_refusal: 1]
   require SQLLimits
 
   @typedoc "A float Elixir cannot hold."
@@ -181,7 +182,7 @@ defmodule InfluxElixir.Client.Local.SQLNumber do
 
   @spec refuse_narrow() :: no_return()
   defp refuse_narrow do
-    refused(
+    throw_refusal(
       "arithmetic of a narrow integer (CAST AS INT, SMALLINT or TINYINT) with a UInt64 or a " <>
         "decimal: the engine's result type for it is not modelled"
     )
@@ -192,11 +193,11 @@ defmodule InfluxElixir.Client.Local.SQLNumber do
   defp integer_op(:+, left, right, type), do: wrap(left + right, type)
   defp integer_op(:-, left, right, type), do: wrap(left - right, type)
   defp integer_op(:*, left, right, type), do: wrap(left * right, type)
-  defp integer_op(_division, _left, 0, _type), do: closed()
+  defp integer_op(_division, _left, 0, _type), do: throw_closed()
 
   defp integer_op(:/, left, right, type) do
     if right == -1 and type != :uint64 and left == minimum(type),
-      do: closed(),
+      do: throw_closed(),
       else: div(left, right)
   end
 
@@ -217,12 +218,6 @@ defmodule InfluxElixir.Client.Local.SQLNumber do
   def minimum(:int64), do: SQLLimits.int64_min()
   def minimum(bits), do: -Bitwise.bsl(1, bits - 1)
 
-  @spec closed() :: no_return()
-  defp closed, do: throw({:query_error, SQLError.closed()})
-
-  @spec refused(binary()) :: no_return()
-  defp refused(message), do: throw({:query_error, SQLError.refusal(message)})
-
   @spec decimal_op(op(), decimal(), decimal()) :: decimal()
   defp decimal_op(op, d1, d2) when op in [:+, :-] do
     {left, right, scale} = align_decimals(d1, d2)
@@ -230,7 +225,7 @@ defmodule InfluxElixir.Client.Local.SQLNumber do
   end
 
   defp decimal_op(:*, {:dec, c1, s1}, {:dec, c2, s2}), do: fit({:dec, c1 * c2, s1 + s2})
-  defp decimal_op(_division, _left, {:dec, 0, _scale}), do: closed()
+  defp decimal_op(_division, _left, {:dec, 0, _scale}), do: throw_closed()
 
   defp decimal_op(:/, {:dec, c1, s1}, {:dec, c2, s2}),
     do: fit({:dec, div(c1 * pow10(@division_places + s2), c2), s1 + @division_places})
@@ -253,7 +248,7 @@ defmodule InfluxElixir.Client.Local.SQLNumber do
   defp fit({:dec, coefficient, scale} = decimal) do
     if abs(coefficient) >= pow10(@max_digits) or scale > @max_digits,
       do:
-        refused(
+        throw_refusal(
           "a decimal past 38 digits (an Int64 with a UInt64, or a division of one): the " <>
             "engine rescales it, which the double does not model"
         ),
@@ -359,20 +354,20 @@ defmodule InfluxElixir.Client.Local.SQLNumber do
   column the kernel wraps and the minimum is its own negation (both verified).
   """
   @spec negate(t(), boolean()) :: t()
-  def negate(SQLLimits.int64_min(), true), do: closed()
+  def negate(SQLLimits.int64_min(), true), do: throw_closed()
   def negate(SQLLimits.int64_min(), false), do: SQLLimits.int64_min()
 
   def negate({:int, bits, value}, constant?) do
     cond do
       value != minimum(bits) -> {:int, bits, -value}
-      constant? -> closed()
+      constant? -> throw_closed()
       true -> {:int, bits, value}
     end
   end
 
   def negate(value, _constant?) when is_integer(value), do: -value
   def negate({:dec, coefficient, scale}, _constant?), do: {:dec, -coefficient, scale}
-  def negate({:u, _value}, _constant?), do: refused("a UInt64 cannot be negated")
+  def negate({:u, _value}, _constant?), do: throw_refusal("a UInt64 cannot be negated")
   def negate(value, _constant?), do: negate_float(value)
 
   # ---------------------------------------------------------------------------
@@ -423,7 +418,7 @@ defmodule InfluxElixir.Client.Local.SQLNumber do
 
   @spec compare_floats(float() | special(), float() | special()) :: :lt | :eq | :gt
   defp compare_floats(left, right) when left == :nan or right == :nan do
-    refused(
+    throw_refusal(
       "a comparison or ordering of a NaN: the engine orders a NaN by its sign bit, which " <>
         "the CPU that computed it chooses"
     )
