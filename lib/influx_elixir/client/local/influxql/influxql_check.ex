@@ -1030,7 +1030,7 @@ defmodule InfluxElixir.Client.Local.InfluxQLCheck do
   def check_unsigned(whole, at, masked_rest) do
     # Read from the text, not from the clauses: a clause behind one that is overflowing
     # may not read at all, and the overflow stands first.
-    ~q/(?<![\w])(?:limit|offset|slimit|soffset)\s+(\d+)/i
+    ~q/(?<![\w])(?:limit|offset|slimit|soffset)[ \t\n]\s*(\d+)/i
     |> Regex.scan(masked_rest, return: :index)
     |> Enum.find_value(fn [_all, {from, length}] ->
       if masked_rest |> binary_part(from, length) |> String.to_integer() > SQLLimits.uint64_max(),

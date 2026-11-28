@@ -204,10 +204,7 @@ defmodule InfluxElixir.Client.Local.InfluxQLArithmetic do
   # A literal is signed when it fits, else unsigned.
   @spec integer(integer()) :: {:ok, value()} | :error
   defp integer(n) when SQLLimits.is_int64(n), do: {:ok, {:int, n}}
-
-  defp integer(n) when n > SQLLimits.int64_max() and n <= SQLLimits.uint64_max(),
-    do: {:ok, {:uint, n}}
-
+  defp integer(n) when SQLLimits.is_uint64(n), do: {:ok, {:uint, n}}
   defp integer(_n), do: :error
 
   @doc """

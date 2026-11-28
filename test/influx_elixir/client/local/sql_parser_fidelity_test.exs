@@ -552,6 +552,26 @@ defmodule InfluxElixir.Client.Local.SQLParserFidelityTest do
 
       assert SQLRegexRewrite.unverified("^a[\\x{62}]c$", "~*") =~
                "anchored literal beside a case-insensitive operator"
+
+      assert {:error, %{status: 400, body: cr_limit_err}} =
+               Local.query_influxql(
+                 conn,
+                 "SELECT i FROM m LIMIT\r99999999999999999999",
+                 database: "iq_db"
+               )
+
+      assert cr_limit_err =~ "invalid InfluxQL statement at pos 16. Parsing Error: Nom"
+
+      for bad_alias_iq <- [
+            "SELECT (i)AS 1 FROM m",
+            "SELECT (i)AS select FROM m",
+            "SELECT (i)AS FROM m"
+          ] do
+        assert {:error, %{status: 400, body: bad_alias_err}} =
+                 Local.query_influxql(conn, bad_alias_iq, database: "iq_db")
+
+        assert bad_alias_err =~ "invalid field alias, expected identifier at pos 12"
+      end
     end
   end
 end

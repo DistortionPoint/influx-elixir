@@ -39,8 +39,10 @@ defmodule InfluxElixir.Client.QueryParams do
   @typedoc "The parameters as the request body carries them: string keys, JSON-encodable values."
   @type t :: %{binary() => term()}
 
-  alias InfluxElixir.Client.Local.LineProtocolNumber
+  alias InfluxElixir.Client.Local.{LineProtocolNumber, SQLLimits}
   alias InfluxElixir.Client.Options
+
+  require SQLLimits
 
   @typedoc "Why a parameter cannot be sent."
   @type reason ::
@@ -56,8 +58,8 @@ defmodule InfluxElixir.Client.QueryParams do
   @typedoc "What the engine's JSON parser finds wrong with one parameter, if anything."
   @type problem :: :object | :array | :out_of_range
 
-  @u64_max 18_446_744_073_709_551_615
-  @i64_abs 9_223_372_036_854_775_808
+  @u64_max SQLLimits.uint64_max()
+  @i64_abs -SQLLimits.int64_min()
   @i32_max 2_147_483_647
 
   # serde_json's table of powers of ten: the literals `1e0` to `1e308`.
@@ -221,16 +223,16 @@ defmodule InfluxElixir.Client.QueryParams do
 
   @spec read_number(binary()) :: integer() | float() | :out_of_range
   defp read_number(json) do
-    {positive, digits} =
-      case json do
-        "-" <> rest -> {false, rest}
-        rest -> {true, rest}
-      end
-
+    {positive, digits} = split_sign(json)
     {whole, after_whole} = take_digits(digits)
     {significand, overflow} = significand(whole)
     read_rest(positive, significand, overflow, after_whole)
   end
+
+  @spec split_sign(binary()) :: {boolean(), binary()}
+  defp split_sign("+" <> rest), do: {true, rest}
+  defp split_sign("-" <> rest), do: {false, rest}
+  defp split_sign(rest), do: {true, rest}
 
   # The leading digits that fit a `u64`, and how many digits were left over.
   @spec significand(binary()) :: {non_neg_integer(), non_neg_integer()}
@@ -280,12 +282,7 @@ defmodule InfluxElixir.Client.QueryParams do
           float() | :out_of_range
   defp exponent_or_parts(positive, significand, exponent, <<e, rest::binary>>)
        when e in [?e, ?E] do
-    {positive_exponent, digits} =
-      case rest do
-        "+" <> more -> {true, more}
-        "-" <> more -> {false, more}
-        more -> {true, more}
-      end
+    {positive_exponent, digits} = split_sign(rest)
 
     {text, _tail} = take_digits(digits)
     magnitude = String.to_integer(text)

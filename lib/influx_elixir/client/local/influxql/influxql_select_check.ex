@@ -695,13 +695,23 @@ defmodule InfluxElixir.Client.Local.InfluxQLSelectCheck do
     end)
   end
 
+  @as_keyword "(?:\\s|(?<=" <> InfluxQLText.item_end_class() <> "))(AS)(?![\\w])"
   @bad_alias_start Regex.compile!(
                      InfluxQLBlankRegex.blank_pattern(
-                       "\\s(AS)(?![\\w])\\s*(?=[\\d'." <>
+                       @as_keyword <>
+                         "\\s*(?=[\\d'." <>
                          InfluxQLText.operator_glue_chars() <> "])"
                      ),
                      "i"
                    )
+  @reserved_word_alias Regex.compile!(
+                         InfluxQLBlankRegex.blank_pattern(@as_keyword <> "\\s*([A-Za-z_]\\w*)"),
+                         "i"
+                       )
+  @trailing_as Regex.compile!(
+                 InfluxQLBlankRegex.blank_pattern(@as_keyword <> "\\s*$"),
+                 "i"
+               )
 
   # The end of `AS` when the alias after it is reserved.
   @spec reserved_alias(binary(), non_neg_integer()) :: non_neg_integer() | nil
@@ -710,11 +720,11 @@ defmodule InfluxElixir.Client.Local.InfluxQLSelectCheck do
     # an operator or a parenthesis (`AS /re/`, `AS*x`, `AS(x`) is not (verified).
     after_as(@bad_alias_start, text, start) ||
       reserved_word_alias(text, start) ||
-      after_as(~q/\s(AS)(?![\w])\s*$/i, text, start)
+      after_as(@trailing_as, text, start)
   end
 
   defp reserved_word_alias(text, start) do
-    case Regex.run(~q/\s(AS)(?![\w])\s*([A-Za-z_]\w*)/i, text, return: :index) do
+    case Regex.run(@reserved_word_alias, text, return: :index) do
       [_all, {as_at, as_length}, {alias_at, _length}] ->
         <<_skip::binary-size(alias_at), alias_and_rest::binary>> = text
         if InfluxQLText.reserved_start(alias_and_rest), do: start + as_at + as_length

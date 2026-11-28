@@ -14,6 +14,7 @@ defmodule InfluxElixir.Client.Local.InfluxQLRun do
     InfluxQLNames,
     InfluxQLPlan,
     InfluxQLProjection,
+    InfluxQLShow,
     InfluxQLTransform,
     SQLLimits,
     SQLRow
@@ -121,7 +122,7 @@ defmodule InfluxElixir.Client.Local.InfluxQLRun do
   defp cast_fill(number, :integer) when is_integer(number), do: number
 
   defp cast_fill(number, :integer),
-    do: number |> trunc() |> min(SQLLimits.int64_max()) |> max(-SQLLimits.int64_max() - 1)
+    do: number |> trunc() |> min(SQLLimits.int64_max()) |> max(SQLLimits.int64_min())
 
   defp cast_fill(number, :unsigned) when is_integer(number) and number < 0,
     do: number + SQLLimits.uint64_max() + 1
@@ -197,7 +198,7 @@ defmodule InfluxElixir.Client.Local.InfluxQLRun do
               field not in dividing or field not in Map.get(row, :null_quotients, []),
               do: index
 
-        {field, indices |> Enum.drop(query.offset) |> take(query.limit) |> MapSet.new()}
+        {field, indices |> InfluxQLShow.window(query.limit, query.offset) |> MapSet.new()}
       end)
 
     for {row, index} <- indexed,

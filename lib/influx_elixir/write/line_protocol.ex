@@ -87,8 +87,11 @@ defmodule InfluxElixir.Write.LineProtocol do
   value* is fine — it is quoted, and both versions store it.
   """
 
+  alias InfluxElixir.Client.Local.SQLLimits
   alias InfluxElixir.Client.Options
   alias InfluxElixir.Write.Point
+
+  require SQLLimits
 
   @type encode_result :: {:ok, binary()} | {:error, term()}
 
@@ -346,11 +349,8 @@ defmodule InfluxElixir.Write.LineProtocol do
     end
   end
 
-  @int64_min -9_223_372_036_854_775_808
-  @int64_max 9_223_372_036_854_775_807
-
   @spec field_value?(term()) :: boolean()
-  defp field_value?(value) when is_integer(value), do: value in @int64_min..@int64_max
+  defp field_value?(value) when is_integer(value), do: SQLLimits.is_int64(value)
   defp field_value?(value), do: is_float(value) or is_binary(value) or is_boolean(value)
 
   # ` <timestamp>`, or `[]` without one.

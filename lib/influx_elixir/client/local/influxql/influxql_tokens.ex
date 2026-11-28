@@ -628,13 +628,7 @@ defmodule InfluxElixir.Client.Local.InfluxQLTokens do
   defp inside_call?([_token | rest], pending), do: inside_call?(rest, pending)
   defp inside_call?([], _pending), do: false
 
-  defp open_parens(tokens) do
-    Enum.reduce(tokens, 0, fn
-      {:raw, "("}, depth -> depth + 1
-      {:raw, ")"}, depth -> depth - 1
-      _token, depth -> depth
-    end)
-  end
+  defp open_parens(tokens), do: Enum.reduce(tokens, 0, &(&2 + paren_step(&1)))
 
   @spec plain_word(binary(), binary()) :: tuple()
   defp plain_word(upcased, word) do

@@ -175,8 +175,8 @@ defmodule InfluxElixir.Client.Local.InfluxQLDepth do
        when w in [?W, ?w] and h in [?H, ?h] and e in [?E, ?e] and r in [?R, ?r] and
               e2 in [?E, ?e] do
     case rest do
-      <<c, _more::binary>> when c in ?a..?z or c in ?A..?Z or c in ?0..?9 or c == ?_ -> nil
-      _other -> rest
+      <<c, _more::binary>> -> if word_end?(c), do: rest
+      "" -> ""
     end
   end
 
