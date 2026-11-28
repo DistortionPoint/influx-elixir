@@ -353,9 +353,9 @@ defmodule InfluxElixir.Client.Local.SQLBind do
   @spec bind_aggs([{binary(), SQLSelect.column()}], %{binary() => term()}) ::
           [{binary(), SQLSelect.column()}]
   defp bind_aggs(aggs, params) do
-    names = Enum.map(aggs, &elem(&1, 0))
-    columns = bind_select_columns(Enum.map(aggs, &elem(&1, 1)), params)
-    Enum.zip(names, columns)
+    Enum.map(aggs, fn {name, column} ->
+      {name, bind_select_columns([column], params) |> hd()}
+    end)
   end
 
   @spec bind_having(SQLAggExpr.having_t() | nil, %{binary() => term()}) ::

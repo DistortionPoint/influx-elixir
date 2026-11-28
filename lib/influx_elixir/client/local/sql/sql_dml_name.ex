@@ -91,6 +91,10 @@ defmodule InfluxElixir.Client.Local.SQLDmlName do
   def quote_name({text, _quoted}), do: quote_ident(text)
   def quote_name(text), do: quote_ident(text)
 
+  @doc "A dotted list of names as printed (`a.b`, `a.\"B\"`)."
+  @spec quote_names([{binary(), boolean()} | binary()]) :: binary()
+  def quote_names(parts), do: Enum.map_join(parts, ".", &quote_name/1)
+
   @doc """
   The engine's schema error for `printed`, a name written with `name` as its last part.
   `qualifier` is the relation the fields are listed through (`nil` for none), `columns` the table's.

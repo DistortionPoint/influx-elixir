@@ -247,13 +247,10 @@ defmodule InfluxElixir.Client.Local.SQLCondition do
   @spec regex_match?(Regex.t(), SQLRustRegex.guard(), binary()) :: boolean()
   defp regex_match?(regex, guard, text) do
     if SQLRustRegex.differs?(guard, text) do
-      throw(
-        {:query_error,
-         SQLError.refusal(
-           "a regular expression over a text where PCRE and the engine's crate differ (a " <>
-             "non-ASCII text beside \\w, \\d, \\s, \\b or a case-insensitive match; a newline " <>
-             "beside $, \\z or (?m))"
-         )}
+      SQLError.throw_refusal(
+        "a regular expression over a text where PCRE and the engine's crate differ (a " <>
+          "non-ASCII text beside \\w, \\d, \\s, \\b or a case-insensitive match; a newline " <>
+          "beside $, \\z or (?m))"
       )
     end
 
@@ -273,11 +270,8 @@ defmodule InfluxElixir.Client.Local.SQLCondition do
     SQLExpr.render(expr, point.measurement, :display)
   catch
     :unrenderable ->
-      throw(
-        {:query_error,
-         SQLError.refusal(
-           "a filter that is a cast: the engine's text of it, with the type, is not modelled"
-         )}
+      SQLError.throw_refusal(
+        "a filter that is a cast: the engine's text of it, with the type, is not modelled"
       )
   end
 

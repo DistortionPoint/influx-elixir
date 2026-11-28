@@ -13,14 +13,14 @@ defmodule InfluxElixir.Client.Local.SQLInterval do
   # the error differ by unit. Only whole numbers of these units are read; a fraction, an
   # abbreviated unit or a clock time (`'1:30:00'`) is left to the rest of the double.
 
-  alias InfluxElixir.Client.Local.{SQLCast, SQLIdentifiers, SQLLimits}
+  alias InfluxElixir.Client.Local.{Durations, SQLCast, SQLIdentifiers, SQLLimits}
 
   require SQLLimits
 
   @nanoseconds %{
-    "hour" => 3_600_000_000_000,
-    "minute" => 60_000_000_000,
-    "second" => 1_000_000_000
+    "hour" => Durations.ns("h"),
+    "minute" => Durations.ns("m"),
+    "second" => Durations.ns("s")
   }
 
   @doc """

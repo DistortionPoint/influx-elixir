@@ -60,7 +60,7 @@ defmodule InfluxElixir.Client.Local.SQLShow do
   @spec described(binary(), binary()) ::
           {:ok, binary(), binary() | nil} | {:error, map()} | :nomatch
   defp described("", reference) do
-    if reference |> String.split(".") |> hd() |> then(&(&1 in @modifiers)),
+    if hd(String.split(reference, ".")) in @modifiers,
       do: :nomatch,
       else: columns(reference, :describe)
   end

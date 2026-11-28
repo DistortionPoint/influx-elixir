@@ -7,6 +7,7 @@ defmodule InfluxElixir.Client.Local.SQLGrouping do
   # The double refuses by name a query whose terms it cannot print.
 
   alias InfluxElixir.Client.Local.{
+    Durations,
     SQLAggExpr,
     SQLError,
     SQLExpr,
@@ -212,7 +213,7 @@ defmodule InfluxElixir.Client.Local.SQLGrouping do
     end
   end
 
-  @day_ns 86_400_000_000_000
+  @day_ns Durations.ns("d")
 
   @spec satisfying_terms(SQLParser.parsed_query()) :: {:ok, [binary()]} | :unrenderable
   defp satisfying_terms(%{cross_join: nil, qualifier: table} = query) do

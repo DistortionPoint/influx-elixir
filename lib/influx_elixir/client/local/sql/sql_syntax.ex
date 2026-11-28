@@ -33,6 +33,8 @@ defmodule InfluxElixir.Client.Local.SQLSyntax do
     SQLTokenizer
   }
 
+  require SQLDdl
+
   # What a read of one text notes while it goes (a refusal, the planner's error to come, the
   # depth of the parser's recursion, ...) is one map under one key of the process dictionary,
   # made by `with_state/1` for the read and put back as it was when the read ends. `@credit` is
@@ -753,10 +755,6 @@ defmodule InfluxElixir.Client.Local.SQLSyntax do
        else: {:error, SQLError.refusal("an INTO clause outside a plain SELECT")}
   end
 
-  defguardp is_statement_end(token)
-            when elem(token, 0) == :eof or
-                   (elem(token, 0) == :symbol and elem(token, 1) == ";")
-
   @spec refuse(binary()) :: :ok
   defp refuse(reason) do
     put_state(:refusal, reason)
@@ -817,7 +815,7 @@ defmodule InfluxElixir.Client.Local.SQLSyntax do
   # `UPDATE t SET` wants the column it assigns: a `;` or the end of the text is not one.
   defp dml_statement([{:word, _p, "UPDATE", _l, _c} | rest]) do
     case object_name(rest) do
-      [{:word, _q, "SET", _l2, _c2}, token | _more] when is_statement_end(token) ->
+      [{:word, _q, "SET", _l2, _c2}, token | _more] when SQLDdl.is_end_of(token) ->
         {:error, parser_error("identifier", token)}
 
       _read ->
@@ -832,7 +830,7 @@ defmodule InfluxElixir.Client.Local.SQLSyntax do
   # What an `INSERT` inserts is a query: with the text ended there is none to read. (What
   # follows otherwise is read by the DML reader, with the rest of the statement.)
   @spec insert_source(tokens()) :: tokens()
-  defp insert_source([token | _rest] = tokens) when is_statement_end(token),
+  defp insert_source([token | _rest] = tokens) when SQLDdl.is_end_of(token),
     do: fail("SELECT, VALUES, or a subquery in the query body", tokens)
 
   defp insert_source(tokens), do: tokens
@@ -858,7 +856,7 @@ defmodule InfluxElixir.Client.Local.SQLSyntax do
   # itself is read by the DML reader, which knows the engine's types.)
   @spec delete_where(tokens()) :: tokens()
   defp delete_where([{:word, _p, "WHERE", _l, _c}, token | _rest] = tokens)
-       when is_statement_end(token),
+       when SQLDdl.is_end_of(token),
        do: fail("an expression", tl(tokens))
 
   defp delete_where(tokens), do: tokens

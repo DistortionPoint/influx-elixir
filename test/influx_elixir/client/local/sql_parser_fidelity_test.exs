@@ -24,6 +24,7 @@ defmodule InfluxElixir.Client.Local.SQLParserFidelityTest do
     SQLParser,
     SQLPredicate,
     SQLPredicates,
+    SQLRegexRewrite,
     SQLStatement,
     SQLWhere
   }
@@ -538,6 +539,19 @@ defmodule InfluxElixir.Client.Local.SQLParserFidelityTest do
                )
 
       assert cte_cast_err =~ "a CTE that casts to INT, SMALLINT or TINYINT"
+
+      assert {:ok, :written} =
+               Local.write(conn, "m,host=a u=5u 1000000000", database: "iq_db", precision: :ns)
+
+      for dead_cte_sql <- [
+            "WITH t AS (SELECT sum(-u) AS s FROM m) SELECT 1 FROM t WHERE false",
+            "WITH t AS (SELECT count(*) AS c FROM m GROUP BY -u) SELECT 1 FROM t LIMIT 0"
+          ] do
+        assert {:ok, []} = Local.query_sql(conn, dead_cte_sql, database: "iq_db")
+      end
+
+      assert SQLRegexRewrite.unverified("^a[\\x{62}]c$", "~*") =~
+               "anchored literal beside a case-insensitive operator"
     end
   end
 end

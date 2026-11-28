@@ -265,10 +265,10 @@ defmodule InfluxElixir.Client.Local.SQLTime do
   end
 
   @spec unit_ns(binary()) :: pos_integer() | nil
-  defp unit_ns(unit) when unit in ["second", "seconds"], do: 1_000_000_000
-  defp unit_ns(unit) when unit in ["minute", "minutes"], do: 60_000_000_000
-  defp unit_ns(unit) when unit in ["hour", "hours"], do: 3_600_000_000_000
-  defp unit_ns(unit) when unit in ["day", "days"], do: 86_400_000_000_000
+  defp unit_ns(unit) when unit in ["second", "seconds"], do: Durations.ns("s")
+  defp unit_ns(unit) when unit in ["minute", "minutes"], do: Durations.ns("m")
+  defp unit_ns(unit) when unit in ["hour", "hours"], do: Durations.ns("h")
+  defp unit_ns(unit) when unit in ["day", "days"], do: Durations.ns("d")
   defp unit_ns(_unknown), do: nil
 
   # ---------------------------------------------------------------------------

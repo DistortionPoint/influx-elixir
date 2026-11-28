@@ -23,6 +23,8 @@ defmodule InfluxElixir.Client.Local.SQLDmlExpr do
     SQLTokenizer
   }
 
+  require SQLDdl
+
   @typedoc "A name written in a statement: its text (lower case when unquoted) and whether quoted."
   @type name :: {binary(), boolean()}
 
@@ -682,7 +684,7 @@ defmodule InfluxElixir.Client.Local.SQLDmlExpr do
       [{:word, _p, "FROM", _l2, _c2} | _more] ->
         {:ok, Enum.reverse(found), rest}
 
-      [{kind, _p, upper, _l2, _c2}] when kind == :eof or upper == ";" ->
+      [token] when SQLDdl.is_end_of(token) ->
         {:ok, Enum.reverse(found), rest}
 
       _items ->

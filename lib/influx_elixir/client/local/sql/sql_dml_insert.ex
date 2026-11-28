@@ -33,14 +33,12 @@ defmodule InfluxElixir.Client.Local.SQLDmlInsert do
   alias InfluxElixir.Client.Local.{SQLDdl, SQLDml, SQLDmlExpr, SQLDmlItem, SQLDmlName}
   alias InfluxElixir.Client.Local.{SQLDmlOperand, SQLError, SQLLimits, SQLTokenizer}
 
+  require SQLDdl
   require SQLLimits
 
   @query_body "SELECT, VALUES, or a subquery in the query body"
 
   @typep token :: SQLTokenizer.token()
-
-  # The token that ends a statement: the end of the text, or its `;`.
-  defguardp is_end(kind, upper) when kind == :eof or (kind == :symbol and upper == ";")
 
   @typep source ::
            {:values, [[SQLDmlExpr.cell()]]}
@@ -182,7 +180,7 @@ defmodule InfluxElixir.Client.Local.SQLDmlInsert do
   # What the parser says of the text after the table and its column list, and the source.
   @spec source([token()], term(), token()) ::
           {:ok, source(), [token()]} | {:error, SQLError.t()} | {:refuse, SQLDml.reason()}
-  defp source([{kind, _p, upper, _l, _c} = token], _listed, _stop) when is_end(kind, upper),
+  defp source([token], _listed, _stop) when SQLDdl.is_end_of(token),
     do: {:error, SQLDdl.expected(@query_body, token)}
 
   defp source([{:word, _p, "VALUES", _l, _c} | rest], _listed, _stop) do
@@ -288,7 +286,7 @@ defmodule InfluxElixir.Client.Local.SQLDmlInsert do
 
   defp trailing_syntax([{:word, _p, upper, _l, _c} | _rest]) when upper in @continuing, do: :ok
 
-  defp trailing_syntax([{kind, _p, upper, _l, _c}]) when is_end(kind, upper), do: :ok
+  defp trailing_syntax([token]) when SQLDdl.is_end_of(token), do: :ok
 
   defp trailing_syntax([token | _rest]),
     do: {:error, SQLDdl.expected("end of statement", token)}
@@ -322,7 +320,7 @@ defmodule InfluxElixir.Client.Local.SQLDmlInsert do
       [{:word, _p3, "RETURNING", _l3, _c3} | _more] ->
         {:error, SQLError.planning("Insert-returning clause not supported")}
 
-      [{kind, _p3, upper, _l3, _c3}] when is_end(kind, upper) ->
+      [token] when SQLDdl.is_end_of(token) ->
         {:error, SQLError.planning("Inserts with an alias not supported")}
 
       _other ->
@@ -337,7 +335,7 @@ defmodule InfluxElixir.Client.Local.SQLDmlInsert do
   @spec continued(source(), [token()]) :: source()
   defp continued(source, []), do: source
 
-  defp continued(source, [{kind, _p, upper, _l, _c}]) when is_end(kind, upper), do: source
+  defp continued(source, [token]) when SQLDdl.is_end_of(token), do: source
 
   defp continued(_source, _trailing),
     do: {:unmodelled, "an insert with a clause after its source"}

@@ -175,7 +175,7 @@ defmodule InfluxElixir.Client.Local.SQLDml do
       columns: columns,
       types: types,
       relation: relation,
-      relation_text: Enum.map_join(relation, ".", &SQLDmlName.quote_name/1),
+      relation_text: SQLDmlName.quote_names(relation),
       planner: if(is_binary(table), do: env.planner, else: catalog_planner(env.planner))
     }
   end
@@ -340,7 +340,7 @@ defmodule InfluxElixir.Client.Local.SQLDml do
   @spec targets([{[SQLDmlExpr.name()] | :tuple, SQLDmlExpr.ast()}], [binary()], [binary()]) ::
           SQLDmlOperand.check()
   defp targets(assignments, reference, columns) do
-    qualifier = Enum.map_join(reference, ".", &SQLDmlName.quote_name/1)
+    qualifier = SQLDmlName.quote_names(reference)
 
     SQLDmlOperand.check_all(assignments, fn
       {:tuple, _value} ->

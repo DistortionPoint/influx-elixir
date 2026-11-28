@@ -91,7 +91,7 @@ defmodule InfluxElixir.Client.Local.SQLPrune do
   """
   @spec empty?(SQLParser.parsed_query(), types()) :: boolean()
   def empty?(query, types) do
-    negations([query.where, query.projection_columns, query.order_by, query.having], []) != [] and
+    negations(all_terms(query), []) != [] and
       SQLSimplify.empty?(query, types.(equality_columns(query.where)))
   end
 
@@ -283,8 +283,16 @@ defmodule InfluxElixir.Client.Local.SQLPrune do
   defp sort_dead?(query), do: is_nil(query.limit) and is_nil(query.offset)
 
   @spec all_terms(SQLParser.parsed_query()) :: [term()]
-  defp all_terms(query),
-    do: [query.projection_columns, query.order_by, query.where, query.having]
+  defp all_terms(query) do
+    [
+      query.projection_columns,
+      query.select_columns,
+      query.group_by_columns,
+      query.where,
+      query.having,
+      query.order_by
+    ]
+  end
 
   # Whether the negation still stands in the simplified query. It is gone when the simplifier
   # removed every occurrence of it from the `WHERE` and the select list (`-u > NULL AND n > 1`

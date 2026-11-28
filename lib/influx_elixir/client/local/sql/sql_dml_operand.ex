@@ -542,16 +542,6 @@ defmodule InfluxElixir.Client.Local.SQLDmlOperand do
   defp field_of?({:ref, parts}, ctx), do: match?({:field_of, _type}, resolve(parts, ctx))
   defp field_of?(node, ctx), do: node |> SQLDmlExpr.children() |> Enum.any?(&field_of?(&1, ctx))
 
-  # The names the planner reaches by typing an operand: those of the whole of it but what a test
-  # of a value (`IS NULL`, `IS TRUE`) holds.
-  @spec reachable(SQLDmlExpr.ast() | [SQLDmlExpr.ast()], ctx()) :: check()
-  defp reachable(list, ctx) when is_list(list), do: check_all(list, &reachable(&1, ctx))
-
-  defp reachable({:ref, parts}, ctx), do: typed_name(parts, ctx)
-  defp reachable({:is, _inner, what, _negated}, _ctx) when not is_tuple(what), do: :ok
-  defp reachable(node, _ctx) when elem(node, 0) in [:cast, :not, :in, :between, :like], do: :ok
-  defp reachable(node, ctx), do: reachable(SQLDmlExpr.children(node), ctx)
-
   @doc """
   Whether a check is the refusal of a call to a function the double does not know (which the
   planner finds with the errors of its own, where the double cannot say which comes first).
@@ -593,12 +583,25 @@ defmodule InfluxElixir.Client.Local.SQLDmlOperand do
     end
   end
 
-  @spec reaching(SQLDmlExpr.ast() | [SQLDmlExpr.ast()], ctx()) :: check()
-  defp reaching(list, ctx) when is_list(list), do: check_all(list, &reaching(&1, ctx))
+  # The names the planner reaches in an operand: when `through_cuts?` is `false`, only those
+  # reached by typing its top (skipping `CAST`, `NOT`, `IN`, `BETWEEN` and `LIKE`); a test of a
+  # value (`IS NULL`, `IS TRUE`) is never looked into.
+  @spec reaching(SQLDmlExpr.ast() | [SQLDmlExpr.ast()], ctx(), boolean()) :: check()
+  defp reaching(node, ctx, through_cuts? \\ true)
 
-  defp reaching({:ref, parts}, ctx), do: typed_name(parts, ctx)
-  defp reaching({:is, _inner, what, _negated}, _ctx) when not is_tuple(what), do: :ok
-  defp reaching(node, ctx), do: reaching(SQLDmlExpr.children(node), ctx)
+  defp reaching(list, ctx, through_cuts?) when is_list(list),
+    do: check_all(list, &reaching(&1, ctx, through_cuts?))
+
+  defp reaching({:ref, parts}, ctx, _through_cuts?), do: typed_name(parts, ctx)
+
+  defp reaching({:is, _inner, what, _negated}, _ctx, _through_cuts?) when not is_tuple(what),
+    do: :ok
+
+  defp reaching(node, _ctx, false) when elem(node, 0) in [:cast, :not, :in, :between, :like],
+    do: :ok
+
+  defp reaching(node, ctx, through_cuts?),
+    do: reaching(SQLDmlExpr.children(node), ctx, through_cuts?)
 
   @spec plus(SQLDmlExpr.ast(), ctx()) :: check()
   defp plus(inner, ctx) do
@@ -697,7 +700,7 @@ defmodule InfluxElixir.Client.Local.SQLDmlOperand do
   @spec missing([SQLDmlExpr.name()], ctx()) :: map()
   defp missing(parts, ctx) do
     name = SQLDmlExpr.last_name(parts)
-    printed = Enum.map_join(parts, ".", &SQLDmlName.quote_name/1)
+    printed = SQLDmlName.quote_names(parts)
     SQLDmlName.no_field(printed, name, ctx.relation_text, ctx.columns)
   end
 
@@ -1031,7 +1034,7 @@ defmodule InfluxElixir.Client.Local.SQLDmlOperand do
     else
       {lowered, _deferred} = lower(operand, ctx)
 
-      case reachable(operand, ctx) do
+      case reaching(operand, ctx, false) do
         :ok -> operand |> inferred_text(lowered, ctx) |> unless_hidden(operand, ctx)
         unresolved -> unless_mixed(unresolved, operand, ctx)
       end

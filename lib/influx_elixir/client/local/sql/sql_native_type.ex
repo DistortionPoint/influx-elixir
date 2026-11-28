@@ -5,6 +5,10 @@ defmodule InfluxElixir.Client.Local.SQLNativeType do
   # `Timestamp(Nanosecond, None)`, and any other type is its own name. Also the one place that
   # tells a selector's struct from any other type, so that no module needs another to ask.
 
+  alias InfluxElixir.Client.Local.SQLCommonType
+
+  require SQLCommonType
+
   @struct ~r/\AStruct\("value": (.+), "time": Timestamp\(ns\)\)\z/
 
   @doc "The Arrow struct type for a selector over a field of `value_type`."
@@ -38,9 +42,7 @@ defmodule InfluxElixir.Client.Local.SQLNativeType do
   end
 
   @spec native_plain(binary()) :: binary()
-  defp native_plain(text) when text in ["Utf8", "Dictionary(Int32, Utf8)", "Utf8View"],
-    do: "String"
-
+  defp native_plain(text) when SQLCommonType.is_text_type(text), do: "String"
   defp native_plain("Timestamp(ns)"), do: "Timestamp(Nanosecond, None)"
   defp native_plain(type), do: type
 

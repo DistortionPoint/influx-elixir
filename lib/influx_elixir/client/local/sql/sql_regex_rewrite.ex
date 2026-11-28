@@ -70,13 +70,7 @@ defmodule InfluxElixir.Client.Local.SQLRegexRewrite do
 
   # `\x{5c}` or `\x5c`; anything shorter or not hex is not a backslash.
   @spec hex_backslash?([binary()]) :: boolean()
-  defp hex_backslash?(["{" | rest]),
-    do: rest |> Enum.take_while(&(&1 != "}")) |> backslash_code?()
-
-  defp hex_backslash?(rest), do: rest |> Enum.take(2) |> backslash_code?()
-
-  @spec backslash_code?([binary()]) :: boolean()
-  defp backslash_code?(digits), do: match?({0x5C, ""}, Integer.parse(Enum.join(digits), 16))
+  defp hex_backslash?(rest), do: elem(hex_escape(rest), 0) == "\\"
 
   # `^ ... $` (or `\A ... \z`) around something that reads as literals, as the engine's parser
   # reads the pattern: a flag group, a plain group, a class of one member and a count of one
@@ -132,13 +126,10 @@ defmodule InfluxElixir.Client.Local.SQLRegexRewrite do
   defp atom(["\\", kind | rest], flags, items) when kind in ~w(b B d D w W s S p P),
     do: {[:other | items], flags, rest}
 
-  defp atom(["\\", "x", "{" | rest], flags, items) do
-    {digits, tail} = Enum.split_while(rest, &(&1 != "}"))
-    {[literal(hex(digits), flags) | items], flags, Enum.drop(tail, 1)}
+  defp atom(["\\", "x" | rest], flags, items) do
+    {char, tail} = hex_escape(rest)
+    {[literal(char, flags) | items], flags, tail}
   end
-
-  defp atom(["\\", "x", high, low | rest], flags, items),
-    do: {[literal(hex([high, low]), flags) | items], flags, rest}
 
   defp atom(["\\", char | rest], flags, items),
     do: {[literal(Map.get(@controls, char, char), flags) | items], flags, rest}
@@ -205,18 +196,26 @@ defmodule InfluxElixir.Client.Local.SQLRegexRewrite do
   @spec cased?(binary()) :: boolean()
   defp cased?(char), do: String.downcase(char) != char or String.upcase(char) != char
 
-  @hex_digits ~w(0 1 2 3 4 5 6 7 8 9 a b c d e f)
+  # The character of a `\x` escape (`\x{...}` or `\xHH`), or `nil`, and the remaining characters.
+  @spec hex_escape([binary()]) :: {binary() | nil, [binary()]}
+  defp hex_escape(["{" | rest]) do
+    case Enum.split_while(rest, &(&1 != "}")) do
+      {digits, ["}" | tail]} -> {hex(digits), tail}
+      {_unclosed, tail} -> {nil, tail}
+    end
+  end
+
+  defp hex_escape([high, low | rest]), do: {hex([high, low]), rest}
+  defp hex_escape(rest), do: {nil, rest}
 
   # The character of hex digits, or `nil` when they are no character (a surrogate or a code
   # beyond Unicode), which is no literal.
   @spec hex([binary()]) :: binary() | nil
   defp hex(digits) do
-    code =
-      Enum.reduce(digits, 0, fn digit, sum ->
-        sum * 16 + (Enum.find_index(@hex_digits, &(&1 == String.downcase(digit))) || 0)
-      end)
-
-    if code in 0..0x10FFFF and code not in 0xD800..0xDFFF, do: <<code::utf8>>
+    case Integer.parse(Enum.join(digits), 16) do
+      {code, ""} when code in 0..0x10FFFF and code not in 0xD800..0xDFFF -> <<code::utf8>>
+      _other -> nil
+    end
   end
 
   @spec repeat(binary()) :: :once | :zero | :many
@@ -289,7 +288,10 @@ defmodule InfluxElixir.Client.Local.SQLRegexRewrite do
   @spec member([binary()]) :: {{non_neg_integer(), non_neg_integer()}, [binary()]}
   defp member(["\\", set | rest]) when set in ~w(d D w W s S), do: {@everything_span, rest}
 
-  defp member(["\\", "x", high, low | rest]), do: {span(hex([high, low])), rest}
+  defp member(["\\", "x" | rest]) do
+    {char, tail} = hex_escape(rest)
+    {span(char), tail}
+  end
 
   defp member(["\\", char | rest]), do: {span(Map.get(@controls, char, char)), rest}
   defp member([char | rest]), do: {span(char), rest}

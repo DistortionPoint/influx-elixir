@@ -612,10 +612,8 @@ defmodule InfluxElixir.Client.Local.SQLBounds do
 
   # The intersection of the bounds' intervals, inside the type's range.
   @spec interval([leaf()]) :: {number(), number()}
-  defp interval([{:bound, _column, type, _op, _value} | _rest] = group) do
-    {type_min(type), type_max(type)}
-    |> then(fn start -> Enum.reduce(group, start, &narrow/2) end)
-  end
+  defp interval([{:bound, _column, type, _op, _value} | _rest] = group),
+    do: Enum.reduce(group, {type_min(type), type_max(type)}, &narrow/2)
 
   @spec narrow(leaf(), {number(), number()}) :: {number(), number()}
   defp narrow(leaf, {low, high}) do

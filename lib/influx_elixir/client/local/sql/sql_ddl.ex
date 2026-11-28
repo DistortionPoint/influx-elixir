@@ -369,11 +369,14 @@ defmodule InfluxElixir.Client.Local.SQLDdl do
     end
   end
 
+  @doc "Guard for a token that ends the statement: `:eof`, or a `;` symbol."
+  defguard is_end_of(token)
+           when elem(token, 0) == :eof or
+                  (elem(token, 0) == :symbol and elem(token, 1) == ";")
+
   @doc "Whether a token ends the statement: its end, or its `;`."
   @spec end_of?(SQLTokenizer.token()) :: boolean()
-  def end_of?({:eof, _p, _u, _l, _c}), do: true
-  def end_of?({:symbol, ";", _u, _l, _c}), do: true
-  def end_of?(_token), do: false
+  def end_of?(token), do: is_end_of(token)
 
   @doc """
   The parser's `Expected: <what>, found: <token>` for a token, at its line and column.
