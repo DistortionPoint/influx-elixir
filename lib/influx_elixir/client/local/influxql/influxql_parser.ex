@@ -24,9 +24,10 @@ defmodule InfluxElixir.Client.Local.InfluxQLParser do
     InfluxQLSelectCheck,
     InfluxQLSources,
     InfluxQLText,
-    InfluxQLTokens,
-    SQLPredicate
+    InfluxQLTokens
   }
+
+  alias InfluxElixir.Client.Options
 
   @aggregates ~w(mean sum count min max first last median spread stddev distinct)
   @only_one "must provide only one InfluxQl statement per query"
@@ -541,7 +542,7 @@ defmodule InfluxElixir.Client.Local.InfluxQLParser do
   defp parse_items(text, masked) do
     masked
     |> InfluxQLSelectCheck.comma_pieces(0)
-    |> SQLPredicate.map_ok(fn {piece, at} ->
+    |> Options.map_ok(fn {piece, at} ->
       text |> binary_part(at, byte_size(piece)) |> InfluxQLLex.trim_both_blanks() |> parse_item()
     end)
   end

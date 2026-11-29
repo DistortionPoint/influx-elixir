@@ -70,7 +70,8 @@ defmodule InfluxElixir.Client.Local.Flux do
   # carries, so `first()` and `last()` choose between points a microsecond
   # holds as the engine does.
 
-  alias InfluxElixir.Client.Local.{Durations, InfluxQLLex, SQLLimits, SQLPredicate}
+  alias InfluxElixir.Client.Local.{Durations, InfluxQLLex, SQLLimits}
+  alias InfluxElixir.Client.Options
   alias InfluxElixir.Query.ResponseParser
 
   @typedoc """
@@ -685,7 +686,7 @@ defmodule InfluxElixir.Client.Local.Flux do
   defp split_pipeline(flux) do
     flux
     |> split_top_level("|>")
-    |> SQLPredicate.map_ok(fn text ->
+    |> Options.map_ok(fn text ->
       case Regex.run(~r/^\s*([A-Za-z_]\w*)\s*\((.*)\)\s*$/s, text) do
         [_full, name, args] ->
           {:ok, {name, args}}
@@ -713,7 +714,7 @@ defmodule InfluxElixir.Client.Local.Flux do
 
   @spec parse_stages([{binary(), binary()}], integer()) :: {:ok, [stage()]} | {:error, binary()}
   defp parse_stages(calls, now_ns) do
-    SQLPredicate.map_ok(calls, &parse_stage(&1, now_ns))
+    Options.map_ok(calls, &parse_stage(&1, now_ns))
   end
 
   @selectors %{"first" => :first, "last" => :last, "min" => :min, "max" => :max}

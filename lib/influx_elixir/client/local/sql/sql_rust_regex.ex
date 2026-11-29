@@ -571,10 +571,14 @@ defmodule InfluxElixir.Client.Local.SQLRustRegex do
   defp class_items(["\\", <<letter>> | rest], at, taken) when letter in @class_escapes,
     do: class_items(rest, at + 2, taken + 2)
 
-  defp class_items(["\\", "x", high, low | rest], at, taken) do
-    if hex_digits?([high, low]),
-      do: class_items(rest, at + 4, taken + 4),
-      else: {:unknown, @class_escape}
+  defp class_items(["\\", "x" | rest], at, taken) do
+    case hex(rest) do
+      {:ok, count} ->
+        class_items(Enum.drop(rest, count), at + 2 + count, taken + 2 + count)
+
+      :error ->
+        {:unknown, @class_escape}
+    end
   end
 
   defp class_items(["\\", <<digit>> | _rest], at, _taken) when digit in ?0..?9,

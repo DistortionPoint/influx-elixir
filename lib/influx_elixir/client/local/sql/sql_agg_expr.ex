@@ -142,18 +142,23 @@ defmodule InfluxElixir.Client.Local.SQLAggExpr do
         {placeholder, SQLSelect.column_output(column)}
       end)
 
-    expr |> named(names) |> SQLExpr.render(qualifier, :drop)
+    expr |> name_aggregates(names) |> SQLExpr.render(qualifier, :drop)
   end
 
-  @spec named(SQLExpr.t(), %{binary() => binary()}) :: SQLExpr.t()
-  defp named({:field, name} = field, names) when is_binary(name) do
-    case names do
-      %{^name => text} -> {:raw, text}
-      _plain -> field
+  @doc """
+  Replaces `{:field, name}` nodes present in `names` with `{:raw, text}` (throwing
+  `:unrenderable` when the mapped value is `:unrenderable`).
+  """
+  @spec name_aggregates(SQLExpr.t(), %{binary() => binary() | :unrenderable}) :: SQLExpr.t()
+  def name_aggregates({:field, name} = field, names) when is_binary(name) do
+    case Map.fetch(names, name) do
+      {:ok, text} when is_binary(text) -> {:raw, text}
+      {:ok, :unrenderable} -> throw(:unrenderable)
+      :error -> field
     end
   end
 
-  defp named(expr, names), do: SQLExpr.map_children(expr, &named(&1, names))
+  def name_aggregates(expr, names), do: SQLExpr.map_children(expr, &name_aggregates(&1, names))
 
   @typedoc """
   A `HAVING`: its condition over `__agN__` columns (and the group's columns and

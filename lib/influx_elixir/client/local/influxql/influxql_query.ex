@@ -23,9 +23,10 @@ defmodule InfluxElixir.Client.Local.InfluxQLQuery do
     SQLError,
     SQLExecutor,
     SQLParser,
-    SQLPredicate,
     Store
   }
+
+  alias InfluxElixir.Client.Options
 
   @spec query_influxql(
           InfluxElixir.Client.connection(),
@@ -414,7 +415,7 @@ defmodule InfluxElixir.Client.Local.InfluxQLQuery do
   @spec show_collect([binary()], (binary() -> {:ok, [map()]} | {:error, map()})) ::
           {:ok, [map()]} | {:error, map()}
   defp show_collect(names, rows_of) do
-    with {:ok, groups} <- SQLPredicate.map_ok(names, rows_of), do: {:ok, Enum.concat(groups)}
+    with {:ok, groups} <- Options.map_ok(names, rows_of), do: {:ok, Enum.concat(groups)}
   end
 
   @spec show_refusal(map(), binary()) :: {:error, map()}

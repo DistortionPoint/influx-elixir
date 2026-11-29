@@ -603,6 +603,22 @@ defmodule InfluxElixir.Client.Local.SQLParserFidelityTest do
       assert SQLRegexRewrite.unverified("^a[\\x{62}]c$", "~*") =~
                "anchored literal beside a case-insensitive operator"
 
+      assert {:ok, [%{"c" => 2}]} =
+               Local.query_sql(
+                 conn,
+                 "SELECT count(*) AS c FROM m WHERE host ~ '[\\x{61}]'",
+                 database: "iq_db"
+               )
+
+      assert {:error, %{status: 400, body: bad_class_hex_err}} =
+               Local.query_sql(
+                 conn,
+                 "SELECT count(*) AS c FROM m WHERE host ~ '[\\x{D800}]'",
+                 database: "iq_db"
+               )
+
+      assert bad_class_hex_err =~ "escape in a character class the double does not read"
+
       assert {:error, %{status: 400, body: cr_limit_err}} =
                Local.query_influxql(
                  conn,

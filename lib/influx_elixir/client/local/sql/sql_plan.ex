@@ -305,22 +305,10 @@ defmodule InfluxElixir.Client.Local.SQLPlan do
   @spec having_text(SQLExpr.t(), %{binary() => binary() | :unrenderable}, binary()) ::
           binary() | :unrenderable
   defp having_text(expr, names, measurement) do
-    expr |> name_aggregates(names) |> SQLExpr.render(measurement, :display)
+    expr |> SQLAggExpr.name_aggregates(names) |> SQLExpr.render(measurement, :display)
   catch
     :unrenderable -> :unrenderable
   end
-
-  @spec name_aggregates(SQLExpr.t(), %{binary() => binary() | :unrenderable}) :: SQLExpr.t()
-  defp name_aggregates({:field, name} = field, names) when is_binary(name) do
-    case Map.fetch(names, name) do
-      {:ok, text} when is_binary(text) -> {:raw, text}
-      {:ok, :unrenderable} -> throw(:unrenderable)
-      :error -> field
-    end
-  end
-
-  defp name_aggregates(expr, names),
-    do: SQLExpr.map_children(expr, &name_aggregates(&1, names))
 
   # The `HAVING`'s filter check once the types of the table's columns are known: the names of
   # the select items that no column of the table has, as the engine would print them.
