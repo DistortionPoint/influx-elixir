@@ -72,21 +72,11 @@ defmodule InfluxElixir.Client.Local.SQLTyping do
   end
 
   @spec order_by(SQLParser.order_by(), unsigned()) :: SQLParser.order_by()
-  defp order_by(terms, unsigned?) do
-    Enum.map(terms, fn
-      {{:expr, expr}, direction} -> {{:expr, expr(expr, unsigned?)}, direction}
-      term -> term
-    end)
-  end
+  defp order_by(terms, unsigned?),
+    do: Enum.map(terms, fn {term, direction} -> {operand(term, unsigned?), direction} end)
 
   defp groups(nil, _unsigned?), do: nil
-
-  defp groups(items, unsigned?) do
-    Enum.map(items, fn
-      {:expr, expr} -> {:expr, expr(expr, unsigned?)}
-      column -> column
-    end)
-  end
+  defp groups(items, unsigned?), do: Enum.map(items, &operand(&1, unsigned?))
 
   defp having(nil, _unsigned?), do: nil
 

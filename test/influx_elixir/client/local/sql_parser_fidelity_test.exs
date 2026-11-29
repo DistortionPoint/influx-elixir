@@ -515,7 +515,8 @@ defmodule InfluxElixir.Client.Local.SQLParserFidelityTest do
       for fold_sql <- [
             "SELECT sum(i) + CAST('abc' AS INT) FROM m WHERE false",
             "SELECT sum(CAST('abc' AS INT)) + 1 FROM m WHERE false",
-            "SELECT count(*) FROM m WHERE false GROUP BY host HAVING count(*) > CAST('abc' AS INT)"
+            "SELECT count(*) FROM m WHERE false GROUP BY host HAVING count(*) > CAST('abc' AS INT)",
+            "SELECT count(*) FROM m WHERE false GROUP BY i + CAST('abc' AS INT)"
           ] do
         assert {:error, %{status: 500, body: fold_err}} =
                  Local.query_sql(conn, fold_sql, database: "iq_db")
@@ -540,15 +541,64 @@ defmodule InfluxElixir.Client.Local.SQLParserFidelityTest do
 
       assert cte_cast_err =~ "a CTE that casts to INT, SMALLINT or TINYINT"
 
-      assert {:ok, :written} =
-               Local.write(conn, "m,host=a u=5u 1000000000", database: "iq_db", precision: :ns)
-
       for dead_cte_sql <- [
             "WITH t AS (SELECT sum(-u) AS s FROM m) SELECT 1 FROM t WHERE false",
             "WITH t AS (SELECT count(*) AS c FROM m GROUP BY -u) SELECT 1 FROM t LIMIT 0"
           ] do
         assert {:ok, []} = Local.query_sql(conn, dead_cte_sql, database: "iq_db")
       end
+
+      assert {:ok, [%{"c" => 2}]} =
+               Local.query_sql(
+                 conn,
+                 "SELECT count(*) AS c FROM m GROUP BY i + $p",
+                 database: "iq_db",
+                 params: %{"p" => 1}
+               )
+
+      assert {:error, %{status: 400, body: group_param_err}} =
+               Local.query_sql(
+                 conn,
+                 "SELECT count(*) AS c FROM m GROUP BY i + $p",
+                 database: "iq_db"
+               )
+
+      assert group_param_err =~ "No value found for placeholder with name $p"
+
+      assert {:error, %{status: 400, body: group_zero_err}} =
+               Local.query_sql(
+                 conn,
+                 "SELECT count(*) AS c FROM m GROUP BY i + $0",
+                 database: "iq_db"
+               )
+
+      assert group_zero_err =~ "Invalid placeholder, zero is not a valid index: $0"
+
+      assert {:error, %{status: 400, body: group_abs_err}} =
+               Local.query_sql(
+                 conn,
+                 "SELECT count(*) AS c FROM m WHERE false GROUP BY abs(host)",
+                 database: "iq_db"
+               )
+
+      assert group_abs_err =~ "Function 'abs' expects NativeType::Numeric"
+
+      assert {:error, %{status: 400, body: group_neg_err}} =
+               Local.query_sql(
+                 conn,
+                 "SELECT count(*) AS c FROM m GROUP BY -u",
+                 database: "iq_db"
+               )
+
+      assert group_neg_err =~
+               "Error during planning: Negation only supports numeric, interval and timestamp types"
+
+      assert {:ok, [%{"c" => 2}]} =
+               Local.query_sql(
+                 conn,
+                 "SELECT count(*) AS c FROM m GROUP BY CASE WHEN v > 5.0 THEN 1 ELSE 1.0 END",
+                 database: "iq_db"
+               )
 
       assert SQLRegexRewrite.unverified("^a[\\x{62}]c$", "~*") =~
                "anchored literal beside a case-insensitive operator"

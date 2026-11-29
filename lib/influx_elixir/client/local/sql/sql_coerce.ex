@@ -15,8 +15,7 @@ defmodule InfluxElixir.Client.Local.SQLCoerce do
     SQLExprType,
     SQLParser,
     SQLPlan,
-    SQLSelect,
-    SQLWhere
+    SQLSelect
   }
 
   require SQLCommonType
@@ -31,7 +30,7 @@ defmodule InfluxElixir.Client.Local.SQLCoerce do
           SQLParser.parsed_query()
   def apply(%{} = query, points, unsigned?)
       when is_list(points) and is_function(unsigned?, 1) do
-    exprs = expressions(query)
+    exprs = SQLSelect.expressions(query)
 
     if Enum.any?(exprs, &SQLExpr.any?(&1, fn node -> coerced?(node) end)) do
       names =
@@ -48,15 +47,6 @@ defmodule InfluxElixir.Client.Local.SQLCoerce do
   defp coerced?({:case, _operand, _whens, _otherwise}), do: true
   defp coerced?({:call, name, _args}), do: name in [:coalesce, :nullif, :greatest, :least]
   defp coerced?(_expr), do: false
-
-  @spec expressions(SQLParser.parsed_query()) :: [SQLExpr.t()]
-  defp expressions(query) do
-    SQLSelect.projected_exprs(query) ++
-      SQLSelect.select_exprs(query) ++
-      SQLSelect.ordered_exprs(query) ++
-      SQLWhere.conjunction_exprs(query.where) ++
-      SQLSelect.having_exprs(query)
-  end
 
   @spec coerce_filter(term(), %{binary() => binary()}) :: term()
   defp coerce_filter({:expr, expr}, types), do: {:expr, coerce(expr, types)}
@@ -105,11 +95,8 @@ defmodule InfluxElixir.Client.Local.SQLCoerce do
                     {name, coerce_column(col, types)}
                   end)
             },
-        order_by:
-          Enum.map(query.order_by, fn
-            {{:expr, expr}, direction} -> {{:expr, coerce(expr, types)}, direction}
-            term -> term
-          end),
+        group_by_columns: coerce_filter(query.group_by_columns, types),
+        order_by: coerce_filter(query.order_by, types),
         where: coerce_filter(query.where, types),
         where_tree: coerce_filter(query.where_tree, types)
     }

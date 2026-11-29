@@ -380,6 +380,23 @@ defmodule InfluxElixir.Client.Local.SQLSelect do
     for {{:expr, expr}, _direction} <- query.order_by, do: expr
   end
 
+  @doc "The expressions in the query's `GROUP BY` clause (`query.group_by_columns`)."
+  @spec grouped_exprs(map()) :: [SQLExpr.t()]
+  def grouped_exprs(query) do
+    for {:expr, expr} <- query.group_by_columns || [], do: expr
+  end
+
+  @doc "Every expression a query holds, in the order written."
+  @spec expressions(map()) :: [SQLExpr.t()]
+  def expressions(query) do
+    projected_exprs(query) ++
+      select_exprs(query) ++
+      SQLWhere.conjunction_exprs(query.where) ++
+      grouped_exprs(query) ++
+      having_exprs(query) ++
+      ordered_exprs(query)
+  end
+
   @doc """
   The refusal of a query with a select item whose name the engine gives and the double cannot
   write (see `output_name/3`), or `:ok`.

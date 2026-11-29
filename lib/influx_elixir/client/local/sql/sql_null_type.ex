@@ -45,6 +45,7 @@ defmodule InfluxElixir.Client.Local.SQLNullType do
     ) or
       misuse?(query.where, false) or
       misuse?(query.select_columns, false) or
+      misuse?(query.group_by_columns, false) or
       misuse?(query.having, false)
   end
 

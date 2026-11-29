@@ -219,8 +219,7 @@ defmodule InfluxElixir.Client.Local.SQLPlan do
 
   @spec filter_fields(nil | {:expr, SQLExpr.t()} | {:column, binary()}) :: [binary()]
   defp filter_fields(nil), do: []
-  defp filter_fields({:column, column}), do: [column]
-  defp filter_fields({:expr, expr}), do: SQLSchema.expr_fields(expr)
+  defp filter_fields({_kind, target}), do: SQLSchema.expr_fields(target)
 
   # The first thing the planner does with a `WHERE` is to refuse a predicate that is typed and
   # is no boolean (verified against Core, before the select list, the `ORDER BY` and every
@@ -494,10 +493,16 @@ defmodule InfluxElixir.Client.Local.SQLPlan do
       |> Enum.flat_map(&aggregate_items/1)
       |> Enum.map(&selector_scope(&1, grouped?))
 
+    grouped =
+      query
+      |> SQLSelect.grouped_exprs()
+      |> Enum.flat_map(&SQLPlanItems.items/1)
+      |> Enum.map(&{:argument, &1})
+
     having =
       Enum.flat_map((query.having && query.having.aggs) || [], &aggregate_items(elem(&1, 1)))
 
-    projected ++ aggregated ++ having
+    projected ++ aggregated ++ grouped ++ having
   end
 
   # The parts of a `HAVING` the planner types, with the aggregates' results: its calls and

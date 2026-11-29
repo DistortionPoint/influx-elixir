@@ -598,7 +598,7 @@ defmodule InfluxElixir.Client.Local.SQLSchema do
       |> Enum.reject(alias?)
 
     select_refs =
-      Enum.flat_map(query.projection_columns || [], &projection_refs/1) ++
+      Enum.flat_map(query.projection_columns || [], &expr_fields(elem(&1, 0))) ++
         Enum.flat_map(query.select_columns || [], &select_column_refs/1) ++
         (query.distinct_columns || [])
 
@@ -606,7 +606,7 @@ defmodule InfluxElixir.Client.Local.SQLSchema do
       tagged(:select, select_refs) ++
       tagged(:having, having_refs(query.having, aliases, written_in(query, :having))) ++
       tagged(:order, order_by_refs) ++
-      tagged(:group, group_refs(query.group_by_columns)) ++
+      tagged(:group, expr_fields(query.group_by_columns)) ++
       tagged(:on, query.distinct_on || [])
   end
 
@@ -639,16 +639,6 @@ defmodule InfluxElixir.Client.Local.SQLSchema do
           do: ref
 
     plain ++ Enum.flat_map(aggs, fn {_name, column} -> select_column_refs(column) end)
-  end
-
-  @spec group_refs([binary() | {:expr, SQLExpr.t()}] | nil) :: [SQLExpr.column_ref()]
-  defp group_refs(nil), do: []
-
-  defp group_refs(items) do
-    Enum.flat_map(items, fn
-      {:expr, expr} -> expr_fields(expr)
-      column -> [column]
-    end)
   end
 
   @doc "Whether the query selects `*`."
@@ -709,10 +699,6 @@ defmodule InfluxElixir.Client.Local.SQLSchema do
   @spec tagged(clause(), [SQLExpr.column_ref()]) :: [{clause(), SQLExpr.column_ref()}]
   defp tagged(clause, refs), do: Enum.map(refs, &{clause, &1})
 
-  @spec projection_refs(SQLParser.projection()) :: [SQLExpr.column_ref()]
-  defp projection_refs({source, _output}) when is_binary(source), do: [source]
-  defp projection_refs({expr, _output}), do: expr_fields(expr)
-
   @spec select_column_refs(SQLParser.select_column()) :: [SQLExpr.column_ref()]
   defp select_column_refs({:time_bucket, _alias}), do: ["time"]
   defp select_column_refs({:aggregate, _agg, expr, _alias}), do: expr_fields(expr)
@@ -740,6 +726,8 @@ defmodule InfluxElixir.Client.Local.SQLSchema do
 
   @doc "The columns an expression reads."
   @spec expr_fields(term()) :: [SQLExpr.column_ref()]
+  def expr_fields(nil), do: []
+  def expr_fields(column) when is_binary(column), do: [column]
   def expr_fields({:expr, expr}), do: SQLExpr.columns(expr)
   def expr_fields(items) when is_list(items), do: Enum.flat_map(items, &expr_fields/1)
   def expr_fields(expr), do: SQLExpr.columns(expr)

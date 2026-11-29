@@ -26,8 +26,7 @@ defmodule InfluxElixir.Client.Local.SQLFold do
     SQLExpr,
     SQLNumber,
     SQLParser,
-    SQLSelect,
-    SQLWhere
+    SQLSelect
   }
 
   # An expression that reads no column reads no point.
@@ -40,7 +39,7 @@ defmodule InfluxElixir.Client.Local.SQLFold do
   @spec check(SQLParser.parsed_query()) :: :ok | {:error, SQLError.t()}
   def check(query) do
     query
-    |> expressions()
+    |> SQLSelect.expressions()
     |> Enum.find_value(:ok, &cast_failure/1)
   end
 
@@ -138,18 +137,4 @@ defmodule InfluxElixir.Client.Local.SQLFold do
   @spec reads_row?(SQLExpr.t()) :: boolean()
   defp reads_row?({kind, _name}) when kind in [:field, :uint_col, :param], do: true
   defp reads_row?(_other), do: false
-
-  # ---------------------------------------------------------------------------
-  # The query's expressions
-  # ---------------------------------------------------------------------------
-
-  # Every expression a query holds, in the order written.
-  @spec expressions(SQLParser.parsed_query()) :: [SQLExpr.t()]
-  defp expressions(query) do
-    SQLSelect.projected_exprs(query) ++
-      SQLSelect.select_exprs(query) ++
-      SQLWhere.conjunction_exprs(query.where) ++
-      SQLSelect.having_exprs(query) ++
-      SQLSelect.ordered_exprs(query)
-  end
 end

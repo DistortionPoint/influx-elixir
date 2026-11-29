@@ -101,6 +101,7 @@ defmodule InfluxElixir.Client.Local.SQLBind do
              query
              | where: where,
                having: having,
+               group_by_columns: bind_group_by(query.group_by_columns, params),
                projection_columns: bind_projection(query.projection_columns, params),
                select_columns: bind_select_columns(query.select_columns, params),
                order_by: bind_order_by(query.order_by, params),
@@ -123,6 +124,7 @@ defmodule InfluxElixir.Client.Local.SQLBind do
 
     [
       query.where,
+      query.group_by_columns,
       Enum.flat_map(columns, &aggregate_part/1),
       having.aggs,
       having.nodes,
@@ -367,13 +369,14 @@ defmodule InfluxElixir.Client.Local.SQLBind do
          do: {:ok, %{having | nodes: nodes, aggs: bind_aggs(aggs, params)}}
   end
 
+  @spec bind_group_by([binary() | {:expr, SQLExpr.t()}] | nil, %{binary() => term()}) ::
+          [binary() | {:expr, SQLExpr.t()}] | nil
+  defp bind_group_by(nil, _params), do: nil
+  defp bind_group_by(items, params), do: Enum.map(items, &bind_operand(&1, params))
+
   @spec bind_order_by(SQLClauses.order_by(), %{binary() => term()}) :: SQLClauses.order_by()
-  defp bind_order_by(order_by, params) do
-    Enum.map(order_by, fn
-      {{:expr, expr}, direction} -> {{:expr, bind_expr(expr, params)}, direction}
-      term -> term
-    end)
-  end
+  defp bind_order_by(order_by, params),
+    do: Enum.map(order_by, fn {term, direction} -> {bind_operand(term, params), direction} end)
 
   # A pattern is a string; the engine words the error for another type with
   # the column's type too, which is not known here.

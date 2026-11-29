@@ -34,9 +34,8 @@ defmodule InfluxElixir.Client.Local.SQLGrouping do
   """
   @spec check_select(SQLParser.parsed_query()) :: :ok | {:error, term()}
   def check_select(query) do
-    items = query.group_by_columns || []
     grouped = grouped_columns(query)
-    expressions = for {:expr, expr} <- items, do: expr
+    expressions = SQLSelect.grouped_exprs(query)
 
     ungrouped =
       Enum.find_value(query.select_columns, fn
