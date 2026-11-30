@@ -910,6 +910,12 @@ defmodule InfluxElixir.Client.Local.SQLDmlExpr do
   # What begins an operand
   # ---------------------------------------------------------------------------
 
+  @doc "A numbered or named placeholder AST node (`:zero_param` for `$0`, `$00`, ..., else `:param`)."
+  @spec placeholder_node(binary()) :: {:zero_param | :param, binary()}
+  def placeholder_node("$" <> name = text) do
+    if Regex.match?(~r/\A0+\z/, name), do: {:zero_param, text}, else: {:param, text}
+  end
+
   @spec prefix([token()]) :: parsed(ast())
   defp prefix([{:number, printed, _u, _l, _c} | rest]), do: {:ok, {:num, printed}, rest}
 
@@ -920,10 +926,10 @@ defmodule InfluxElixir.Client.Local.SQLDmlExpr do
     do: {:refuse, "a hexadecimal string"}
 
   defp prefix([{:literal, _printed, _u, _l, _c} | rest]), do: {:ok, {:str, "x"}, rest}
+
   # A placeholder has the type of what stands beside it, or none, as the null has none.
   defp prefix([{:placeholder, "$" <> name = text, _u, _l, _c} | rest]) when name != "" do
-    kind = if Regex.match?(~r/\A0+\z/, name), do: :zero_param, else: :param
-    {:ok, {kind, text}, rest}
+    {:ok, placeholder_node(text), rest}
   end
 
   defp prefix([{:placeholder, _p, _u, _l, _c} | _rest]), do: {:refuse, "a placeholder"}

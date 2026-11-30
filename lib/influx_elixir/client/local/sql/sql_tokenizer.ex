@@ -163,8 +163,8 @@ defmodule InfluxElixir.Client.Local.SQLTokenizer do
   end
 
   # A dollar-quoted string, or the position after a placeholder's `$`.
-  defp skip_dollar(sql, pos, <<?$, after_dollar::binary>> = rest) do
-    case dollar_string(rest, after_dollar) do
+  defp skip_dollar(sql, pos, <<?$, after_dollar::binary>>) do
+    case dollar_string(after_dollar) do
       {:ok, raw} -> pos + byte_size(raw)
       :none -> pos + 1
       :bail -> byte_size(sql)
@@ -205,12 +205,8 @@ defmodule InfluxElixir.Client.Local.SQLTokenizer do
   defp tokenize(<<c, rest::binary>>, line, col, acc) when c in [?\s, ?\t, ?\r],
     do: tokenize(rest, line, col + 1, acc)
 
-  defp tokenize(<<"--", rest::binary>>, line, col, acc) do
-    case :binary.split(rest, "\n") do
-      [_comment] -> tokenize(<<>>, line, col, acc)
-      [_comment, after_line] -> tokenize(after_line, line + 1, 1, acc)
-    end
-  end
+  defp tokenize(<<"--", rest::binary>>, line, col, acc),
+    do: tokenize(SQLLexer.skip_line(rest), line, col, acc)
 
   defp tokenize(<<"/*", rest::binary>>, line, col, acc),
     do: block_comment(rest, 1, line, col + 2, acc)
@@ -351,7 +347,7 @@ defmodule InfluxElixir.Client.Local.SQLTokenizer do
   @spec placeholder(binary(), pos_integer(), pos_integer(), tokens()) ::
           result()
   defp placeholder(<<?$, rest::binary>> = text, line, col, acc) do
-    case dollar_string(text, rest) do
+    case dollar_string(rest) do
       {:ok, raw} ->
         raw_token(text, raw, :literal, raw, line, col, acc)
 
@@ -365,20 +361,17 @@ defmodule InfluxElixir.Client.Local.SQLTokenizer do
   end
 
   # `$$..$$` and `$tag$..$tag$`, as written.
-  @spec dollar_string(binary(), binary()) :: {:ok, binary()} | :none | :bail
-  defp dollar_string(text, after_dollar) do
-    size = SQLIdentifiers.span_length(after_dollar)
+  @spec dollar_string(binary()) :: {:ok, binary()} | :none | :bail
+  defp dollar_string(after_dollar) do
+    case SQLIdentifiers.take_dollar(after_dollar) do
+      {:ok, tag, body, _after_body} ->
+        delim = "$" <> tag <> "$"
+        {:ok, delim <> body <> delim}
 
-    case after_dollar do
-      <<_tag::binary-size(size), ?$, _rest::binary>> ->
-        open = binary_part(text, 0, size + 2)
+      {:unterminated, _tag} ->
+        :bail
 
-        case :binary.split(InfluxQLLex.rest_after(text, open), open) do
-          [body, _after] -> {:ok, open <> body <> open}
-          [_unterminated] -> :bail
-        end
-
-      _no_close ->
+      :placeholder ->
         :none
     end
   end

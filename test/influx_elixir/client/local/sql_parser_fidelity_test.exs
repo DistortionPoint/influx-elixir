@@ -638,6 +638,26 @@ defmodule InfluxElixir.Client.Local.SQLParserFidelityTest do
 
         assert bad_alias_err =~ "invalid field alias, expected identifier at pos 12"
       end
+
+      assert {:error, %{status: 405, body: insert_quoted_table_err}} =
+               Local.query_sql(
+                 conn,
+                 ~S(INSERT INTO m TABLE "a""b"),
+                 database: "iq_db"
+               )
+
+      assert insert_quoted_table_err ==
+               ~S(This feature is not implemented: Query TABLE a"b not implemented yet)
+
+      assert {:error, %{status: 400, body: insert_bad_table_err}} =
+               Local.query_sql(
+                 conn,
+                 "INSERT INTO m TABLE 1",
+                 database: "iq_db"
+               )
+
+      assert insert_bad_table_err ==
+               ~S[SQL error: ParserError("Expected: Table name, found: 1 at Line: 1, Column: 21")]
     end
   end
 end

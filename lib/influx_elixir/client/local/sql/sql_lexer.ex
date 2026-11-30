@@ -253,11 +253,14 @@ defmodule InfluxElixir.Client.Local.SQLLexer do
   @spec text(iodata()) :: binary()
   defp text(chunk), do: chunk |> Enum.reverse() |> IO.iodata_to_binary()
 
-  # The newline that ends a `--` comment is not part of the comment.
+  @doc "The text from the `\\n` that ends a `--` line comment, or `<<>>` when none follows."
   @spec skip_line(binary()) :: binary()
-  defp skip_line(<<?\n, _rest::binary>> = rest), do: rest
-  defp skip_line(<<_c::utf8, rest::binary>>), do: skip_line(rest)
-  defp skip_line(<<>>), do: <<>>
+  def skip_line(rest) do
+    case :binary.split(rest, "\n") do
+      [_comment] -> <<>>
+      [_comment, after_line] -> "\n" <> after_line
+    end
+  end
 
   @doc "The text after the closing `*/` of a nested block comment whose opening `/*` was read."
   @spec skip_block(binary(), pos_integer()) :: {:ok, binary()} | :error
@@ -273,22 +276,17 @@ defmodule InfluxElixir.Client.Local.SQLLexer do
   @spec dollar(binary()) ::
           {:literal, binary(), binary()} | :placeholder | {:unterminated, binary()}
   defp dollar(rest) do
-    {tag, after_tag} = SQLIdentifiers.take_span(rest)
+    case SQLIdentifiers.take_dollar(rest) do
+      {:ok, _tag, body, after_body} ->
+        {:literal, SQLLiteral.quote_text(body), after_body}
 
-    case after_tag do
-      <<?$, body_and_rest::binary>> ->
-        case :binary.split(body_and_rest, "$" <> tag <> "$") do
-          [body, after_body] ->
-            {:literal, SQLLiteral.quote_text(body), after_body}
+      {:unterminated, ""} ->
+        {:unterminated, "Unterminated dollar-quoted string"}
 
-          [_unterminated] when tag == "" ->
-            {:unterminated, "Unterminated dollar-quoted string"}
+      {:unterminated, _tag} ->
+        {:unterminated, "Unterminated dollar-quoted, expected $"}
 
-          [_unterminated] ->
-            {:unterminated, "Unterminated dollar-quoted, expected $"}
-        end
-
-      _placeholder ->
+      :placeholder ->
         :placeholder
     end
   end

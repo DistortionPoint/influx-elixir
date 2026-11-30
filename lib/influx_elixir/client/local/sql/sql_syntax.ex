@@ -556,7 +556,7 @@ defmodule InfluxElixir.Client.Local.SQLSyntax do
   end
 
   defp insert_body([{_kind, _p, head, _l, _c} | _rest] = tokens)
-       when head in ["SELECT", "WITH", "("],
+       when head in ["SELECT", "WITH", "TABLE", "("],
        do: query(tokens)
 
   defp insert_body(_tokens), do: throw(:bail)

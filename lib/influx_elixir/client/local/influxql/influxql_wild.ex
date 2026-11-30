@@ -90,14 +90,14 @@ defmodule InfluxElixir.Client.Local.InfluxQLWild do
   defp expand_item(:star, _types, _tags, stars) when stars != nil, do: stars
 
   defp expand_item({:wild_column, {:star, "field"}}, types, _tags, _stars),
-    do: for(field <- sorted(Map.keys(types)), do: {:column, field, field})
+    do: for(field <- Enum.sort(Map.keys(types)), do: {:column, field, field})
 
   defp expand_item({:wild_column, {:star, "tag"}}, _types, tags, _stars),
-    do: for(tag <- sorted(tags), do: {:column, tag, tag})
+    do: for(tag <- Enum.sort(tags), do: {:column, tag, tag})
 
   defp expand_item({:wild_column, {:regex, source}}, types, tags, _stars) do
     regex = InfluxQLRegex.compile(source, :expand)
-    names = Enum.uniq(sorted(Map.keys(types)) ++ sorted(tags))
+    names = Enum.uniq(Enum.sort(Map.keys(types)) ++ Enum.sort(tags))
     for name <- names, Regex.match?(regex, name), do: {:column, name, name}
   end
 
@@ -110,7 +110,7 @@ defmodule InfluxElixir.Client.Local.InfluxQLWild do
 
   defp expand_item(item, _types, _tags, _stars), do: [item]
 
-  defp fields_of({:star, _kind}, types), do: types |> Enum.sort() |> Enum.to_list()
+  defp fields_of({:star, _kind}, types), do: Enum.sort(types)
 
   defp fields_of({:regex, source}, types) do
     regex = InfluxQLRegex.compile(source, :expand)
@@ -196,6 +196,4 @@ defmodule InfluxElixir.Client.Local.InfluxQLWild do
   @spec refuse_wild(binary()) :: no_return()
   defp refuse_wild(name),
     do: InfluxQLError.refuse("#{name}() of a wildcard with those arguments")
-
-  defp sorted(names), do: names |> Enum.to_list() |> Enum.sort()
 end

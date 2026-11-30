@@ -183,6 +183,27 @@ defmodule InfluxElixir.Client.Local.SQLIdentifiers do
     {binary_part(text, 0, size), binary_part(text, size, byte_size(text) - size)}
   end
 
+  @doc """
+  Reads a dollar-quoted string (`$$...$$` or `$tag$...$tag$`) whose opening `$` was read:
+  `{:ok, tag, body, after_body}`, `{:unterminated, tag}`, or `:placeholder`.
+  """
+  @spec take_dollar(binary()) ::
+          {:ok, binary(), binary(), binary()} | {:unterminated, binary()} | :placeholder
+  def take_dollar(after_dollar) do
+    {tag, after_tag} = take_span(after_dollar)
+
+    case after_tag do
+      <<?$, body_and_rest::binary>> ->
+        case :binary.split(body_and_rest, "$" <> tag <> "$") do
+          [body, after_body] -> {:ok, tag, body, after_body}
+          [_unterminated] -> {:unterminated, tag}
+        end
+
+      _placeholder ->
+        :placeholder
+    end
+  end
+
   # The characters beyond ASCII that are letters (`\p{L}`), and letters or numbers (`\p{L}` and
   # `\p{N}`), as ranges `{first, last}` found once, when this module is compiled, by the regular
   # expression that used to classify each character as it was read (a call of it for each

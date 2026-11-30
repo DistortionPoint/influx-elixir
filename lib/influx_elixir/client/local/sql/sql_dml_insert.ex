@@ -235,15 +235,20 @@ defmodule InfluxElixir.Client.Local.SQLDmlInsert do
 
   @spec table_source([token()], token()) ::
           {:ok, source(), [token()]} | {:error, SQLError.t()} | {:refuse, SQLDml.reason()}
-  defp table_source([{:word, printed, _u, _l, _c}, next | more], _stop) do
+  defp table_source([{kind, printed, _u, _l, _c}, next | more], _stop)
+       when kind in [:word, :quoted] do
     case trailing_syntax([next | more]) do
-      :ok -> {:ok, {:table, printed}, [next | more]}
-      {:error, _error} -> {:refuse, "a TABLE source that goes on"}
+      :ok ->
+        name = if kind == :quoted, do: SQLDmlName.unquote_token(printed), else: printed
+        {:ok, {:table, name}, [next | more]}
+
+      {:error, _error} ->
+        {:refuse, "a TABLE source that goes on"}
     end
   end
 
-  defp table_source([token], _stop), do: {:error, SQLDdl.expected("Table name", token)}
-  defp table_source(_tokens, _stop), do: {:refuse, "a TABLE source the double does not read"}
+  defp table_source([token | _rest], _stop),
+    do: {:error, SQLDdl.expected("Table name", token)}
 
   # `( query )` is the query; one that does not close is the parser's error.
   @spec parenthesized([token()], term(), token()) ::
@@ -463,10 +468,7 @@ defmodule InfluxElixir.Client.Local.SQLDmlInsert do
   # What the planner makes of a placeholder that stands alone: a parameter, or the error of
   # index zero.
   @spec numbered(SQLDmlExpr.cell()) :: SQLDmlExpr.cell()
-  defp numbered({:bare_placeholder, text}) do
-    if Regex.match?(~r/\A\$0+\z/, text), do: {:zero_param, text}, else: {:param, text}
-  end
-
+  defp numbered({:bare_placeholder, text}), do: SQLDmlExpr.placeholder_node(text)
   defp numbered(cell), do: cell
 
   @spec read_cells([[SQLDmlExpr.cell()]], SQLDmlOperand.ctx()) :: SQLDmlOperand.check()

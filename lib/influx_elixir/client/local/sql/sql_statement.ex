@@ -426,12 +426,7 @@ defmodule InfluxElixir.Client.Local.SQLStatement do
   @spec skip_blank(binary()) :: binary()
   defp skip_blank(<<c, rest::binary>>) when c in [?\s, ?\t, ?\r, ?\n], do: skip_blank(rest)
 
-  defp skip_blank(<<"--", rest::binary>>) do
-    case :binary.split(rest, "\n") do
-      [_comment] -> <<>>
-      [_comment, after_line] -> skip_blank(after_line)
-    end
-  end
+  defp skip_blank(<<"--", rest::binary>>), do: skip_blank(SQLLexer.skip_line(rest))
 
   defp skip_blank(<<"/*", rest::binary>>) do
     case SQLLexer.skip_block(rest) do
