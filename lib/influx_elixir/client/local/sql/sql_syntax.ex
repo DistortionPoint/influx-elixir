@@ -544,7 +544,7 @@ defmodule InfluxElixir.Client.Local.SQLSyntax do
   defp dml_end(_tokens), do: throw(:bail)
 
   defp insert_columns([{:symbol, _p, "(", _l, _c}, {:word, _q, word, _l2, _c2} | _rest] = tokens)
-       when word in ["SELECT", "WITH", "VALUES"],
+       when SQLDdl.is_subquery_head(word),
        do: tokens
 
   defp insert_columns([{:symbol, _p, "(", _l, _c} | rest]), do: column_names(rest)
@@ -831,7 +831,7 @@ defmodule InfluxElixir.Client.Local.SQLSyntax do
   # follows otherwise is read by the DML reader, with the rest of the statement.)
   @spec insert_source(tokens()) :: tokens()
   defp insert_source([token | _rest] = tokens) when SQLDdl.is_end_of(token),
-    do: fail("SELECT, VALUES, or a subquery in the query body", tokens)
+    do: fail(SQLDdl.query_body_expected(), tokens)
 
   defp insert_source(tokens), do: tokens
 
@@ -1007,7 +1007,7 @@ defmodule InfluxElixir.Client.Local.SQLSyntax do
     throw(:bail)
   end
 
-  defp select_term(tokens), do: fail("SELECT, VALUES, or a subquery in the query body", tokens)
+  defp select_term(tokens), do: fail(SQLDdl.query_body_expected(), tokens)
 
   defp set_operations([{:word, _p, operator, _l, _c} | rest])
        when operator in ["UNION", "EXCEPT", "INTERSECT", "MINUS"] do

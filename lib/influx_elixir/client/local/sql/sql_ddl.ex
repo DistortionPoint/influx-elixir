@@ -54,6 +54,14 @@ defmodule InfluxElixir.Client.Local.SQLDdl do
   @named_drop ~w(EXTENSION TRIGGER PROCEDURE SECRET CONNECTOR DOMAIN FUNCTION)
   @only_message "Only `DROP TABLE/VIEW/SCHEMA  ...` statement is supported currently"
 
+  @doc "Guard for a token that ends the statement: `:eof`, or a `;` symbol."
+  defguard is_end_of(token)
+           when elem(token, 0) == :eof or
+                  (elem(token, 0) == :symbol and elem(token, 1) == ";")
+
+  @doc "Guard for a keyword that begins a parenthesized query or subquery."
+  defguard is_subquery_head(word) when word in ["SELECT", "WITH", "VALUES", "TABLE"]
+
   @doc """
   The parser's error for a verified shape of these statements, a refusal for a shape of the
   same statement that was not, `nil` for any other text.
@@ -92,7 +100,7 @@ defmodule InfluxElixir.Client.Local.SQLDdl do
   # `MERGE INTO` with no target, and `MERGE INTO a USING b` with no `ON`.
   @spec merge([SQLTokenizer.token()]) :: SQLError.t() | nil
   defp merge([{:word, _p, "INTO", _l, _c}, end_token | _rest] = tokens) do
-    if end_of?(end_token), do: expected("identifier", end_token), else: merge_using(tokens)
+    if is_end_of(end_token), do: expected("identifier", end_token), else: merge_using(tokens)
   end
 
   defp merge(_tokens), do: nil
@@ -100,7 +108,7 @@ defmodule InfluxElixir.Client.Local.SQLDdl do
   defp merge_using([_into | rest]) do
     with {:ok, [{:word, _p, "USING", _l, _c} | after_using]} <- name(rest),
          {:ok, [end_token | _rest]} <- name(after_using),
-         true <- end_of?(end_token) do
+         true <- is_end_of(end_token) do
       expected("ON", end_token)
     else
       _other -> nil
@@ -127,9 +135,8 @@ defmodule InfluxElixir.Client.Local.SQLDdl do
   defp create([{:word, _p, "OR", _l, _c}, {:word, _p2, "REPLACE", _l2, _c2} | rest]),
     do: expected_at_end(@replaced, rest)
 
-  defp create([{:word, _p, "OR", _l, _c} = token, end_token | _rest]) do
-    if end_of?(end_token), do: expected(@create_kind, token)
-  end
+  defp create([{:word, _p, "OR", _l, _c} = token, end_token | _rest]) when is_end_of(end_token),
+    do: expected(@create_kind, token)
 
   defp create([{:word, _printed, kind, _l, _c} = token | rest]) do
     cond do
@@ -176,9 +183,8 @@ defmodule InfluxElixir.Client.Local.SQLDdl do
   defp bare_name(tokens), do: expected_at_end("identifier", tokens)
 
   @spec expected_at_end(binary(), [SQLTokenizer.token()]) :: SQLError.t() | nil
-  defp expected_at_end(what, [end_token | _rest]) do
-    if end_of?(end_token), do: expected(what, end_token)
-  end
+  defp expected_at_end(what, [end_token | _rest]) when is_end_of(end_token),
+    do: expected(what, end_token)
 
   defp expected_at_end(_what, _tokens), do: nil
 
@@ -301,7 +307,7 @@ defmodule InfluxElixir.Client.Local.SQLDdl do
   defp cascade_end?(tokens) do
     case {cascade(tokens), tokens} do
       {{:ok, _option, rest}, _tokens} -> cascade_end?(rest)
-      {:none, [token | _rest]} -> end_of?(token)
+      {:none, [token | _rest]} -> is_end_of(token)
       {:none, _tokens} -> false
     end
   end
@@ -325,7 +331,7 @@ defmodule InfluxElixir.Client.Local.SQLDdl do
 
   defp describe_name(tokens) do
     case name(tokens) do
-      {:ok, [next | _rest]} -> unless end_of?(next), do: expected("end of statement", next)
+      {:ok, [next | _rest]} -> unless is_end_of(next), do: expected("end of statement", next)
       :none -> bare_name(tokens)
     end
   end
@@ -369,10 +375,9 @@ defmodule InfluxElixir.Client.Local.SQLDdl do
     end
   end
 
-  @doc "Guard for a token that ends the statement: `:eof`, or a `;` symbol."
-  defguard is_end_of(token)
-           when elem(token, 0) == :eof or
-                  (elem(token, 0) == :symbol and elem(token, 1) == ";")
+  @doc "The parser's expected string when a query body is missing."
+  @spec query_body_expected() :: binary()
+  def query_body_expected, do: "SELECT, VALUES, or a subquery in the query body"
 
   @doc "Whether a token ends the statement: its end, or its `;`."
   @spec end_of?(SQLTokenizer.token()) :: boolean()

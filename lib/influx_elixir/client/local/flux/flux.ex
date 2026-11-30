@@ -70,7 +70,7 @@ defmodule InfluxElixir.Client.Local.Flux do
   # carries, so `first()` and `last()` choose between points a microsecond
   # holds as the engine does.
 
-  alias InfluxElixir.Client.Local.{Durations, InfluxQLLex, SQLLimits}
+  alias InfluxElixir.Client.Local.{Durations, InfluxQLLex, InfluxQLShow, SQLLimits}
   alias InfluxElixir.Client.Options
   alias InfluxElixir.Query.ResponseParser
 
@@ -402,7 +402,7 @@ defmodule InfluxElixir.Client.Local.Flux do
   defp apply_stage({:filter, predicate}, tables, _direct?), do: flux_filter(tables, [predicate])
 
   defp apply_stage({:limit, n, offset}, tables, _direct?),
-    do: map_rows(tables, &(&1 |> Enum.drop(offset) |> Enum.take(n)))
+    do: map_rows(tables, &InfluxQLShow.window(&1, n, offset))
 
   defp apply_stage({:selector, kind}, tables, direct?) do
     if kind in [:min, :max] and
@@ -1022,12 +1022,15 @@ defmodule InfluxElixir.Client.Local.Flux do
     with {:ok, name} <- key_name(key), do: {:ok, {:key, name}}
   end
 
+  @logic_words %{"and" => :and, "or" => :or, "not" => :not}
+
   defp token(%{"op" => op}) when op != "", do: {:ok, {:op, op}}
   defp token(%{"paren" => paren}) when paren != "", do: {:ok, {:paren, paren}}
   defp token(%{"word" => word}) when word in ["true", "false"], do: {:ok, {:lit, word == "true"}}
-  defp token(%{"word" => "and"}), do: {:ok, {:and}}
-  defp token(%{"word" => "or"}), do: {:ok, {:or}}
-  defp token(%{"word" => "not"}), do: {:ok, {:not}}
+
+  defp token(%{"word" => word}) when is_map_key(@logic_words, word),
+    do: {:ok, {Map.fetch!(@logic_words, word)}}
+
   defp token(_other), do: :error
 
   @spec key_name(binary()) :: {:ok, binary()} | :error

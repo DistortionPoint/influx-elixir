@@ -507,25 +507,14 @@ defmodule InfluxElixir.Client.Local.SQLDmlExpr do
   @spec order_terms([token()]) :: parsed(true)
   defp order_terms(tokens) do
     with {:ok, _term, rest} <- expr(tokens) do
-      case direction(rest) do
+      {_words, rest} = direction_words(rest)
+
+      case rest do
         [{:symbol, ",", _u, _l, _c} | more] -> order_terms(more)
         other -> {:ok, true, other}
       end
     end
   end
-
-  @spec direction([token()]) :: [token()]
-  defp direction([{:word, _p, dir, _l, _c} | rest]) when dir in ["ASC", "DESC"],
-    do: direction_nulls(rest)
-
-  defp direction(rest), do: direction_nulls(rest)
-
-  @spec direction_nulls([token()]) :: [token()]
-  defp direction_nulls([{:word, _p, "NULLS", _l, _c}, {:word, _p2, nulls, _l2, _c2} | rest])
-       when nulls in ["FIRST", "LAST"],
-       do: rest
-
-  defp direction_nulls(rest), do: rest
 
   # ---------------------------------------------------------------------------
   # The source of an INSERT
@@ -838,7 +827,7 @@ defmodule InfluxElixir.Client.Local.SQLDmlExpr do
   defp in_list(left, tokens, negated) do
     case drop_not(tokens) do
       [_in, {:symbol, "(", _u, _l, _c}, {:word, _p, query, _l2, _c2} | _rest]
-      when query in ["SELECT", "WITH", "VALUES"] ->
+      when SQLDdl.is_subquery_head(query) ->
         {:refuse, "an IN of a subquery"}
 
       [_in, {:symbol, "(", _u, _l, _c} | rest] ->
@@ -982,7 +971,7 @@ defmodule InfluxElixir.Client.Local.SQLDmlExpr do
   end
 
   defp prefix([{:symbol, "(", _u, _l, _c}, {:word, _p, query, _l2, _c2} | _rest])
-       when query in ["SELECT", "WITH", "VALUES"],
+       when SQLDdl.is_subquery_head(query),
        do: {:refuse, "a subquery"}
 
   defp prefix([{:symbol, "(", _u, _l, _c} | rest]) do

@@ -190,34 +190,10 @@ defmodule InfluxElixir.Client.Local.SQLDmlType do
     with {:ok, sizes, rest} <- sizes(rest, 2), do: {:ok, decimal(sizes), rest}
   end
 
-  defp sized({:timestamp}, [{:symbol, "(", _u, _l, _c} | _rest]),
-    do: {:refuse, "a timestamp type with a precision"}
+  defp sized({kind}, [{:symbol, "(", _u, _l, _c} | _rest]) when kind in [:timestamp, :time],
+    do: {:refuse, "a #{kind} type with a precision"}
 
   defp sized({:timestamp}, rest), do: {:ok, plain(:timestamp, "Timestamp(ns)"), rest}
-
-  defp sized(
-         {:time},
-         [
-           {:word, _p, "WITH", _l, _c},
-           {:word, _p2, "TIME", _l2, _c2},
-           {:word, _p3, "ZONE", _l3, _c3} | rest
-         ]
-       ),
-       do: {:ok, {:unsupported, "TIME WITH TIME ZONE"}, rest}
-
-  defp sized(
-         {:time},
-         [
-           {:word, _p, "WITHOUT", _l, _c},
-           {:word, _p2, "TIME", _l2, _c2},
-           {:word, _p3, "ZONE", _l3, _c3} | rest
-         ]
-       ),
-       do: {:ok, plain(:clock, "Time64(ns)"), rest}
-
-  defp sized({:time}, [{:symbol, "(", _u, _l, _c} | _rest]),
-    do: {:refuse, "a time type with a precision"}
-
   defp sized({:time}, rest), do: {:ok, plain(:clock, "Time64(ns)"), rest}
   defp sized(type, rest), do: {:ok, type, rest}
 
@@ -278,11 +254,16 @@ defmodule InfluxElixir.Client.Local.SQLDmlType do
   defp sign(%{family: :int} = type, [{:word, _p, "SIGNED", _l, _c} | rest]),
     do: {:ok, type, rest}
 
-  defp sign(%{family: :timestamp} = type, [{:word, _p, zone, _l, _c} | rest])
-       when zone in ["WITH", "WITHOUT"] do
+  defp sign(%{family: family} = type, [{:word, _p, zone, _l, _c} | rest])
+       when family in [:timestamp, :clock] and zone in ["WITH", "WITHOUT"] do
     case rest do
       [{:word, _p2, "TIME", _l2, _c2}, {:word, _p3, "ZONE", _l3, _c3} | more] ->
-        {:ok, type, more}
+        result =
+          if family == :clock and zone == "WITH",
+            do: {:unsupported, "TIME WITH TIME ZONE"},
+            else: type
+
+        {:ok, result, more}
 
       [{:word, _p2, "TIME", _l2, _c2}, token | _more] ->
         {:error, SQLDdl.expected("ZONE", token)}

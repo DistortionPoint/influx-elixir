@@ -658,6 +658,36 @@ defmodule InfluxElixir.Client.Local.SQLParserFidelityTest do
 
       assert insert_bad_table_err ==
                ~S[SQL error: ParserError("Expected: Table name, found: 1 at Line: 1, Column: 21")]
+
+      assert {:error, %{status: 405, body: insert_paren_table_err}} =
+               Local.query_sql(
+                 conn,
+                 "INSERT INTO m (TABLE main)",
+                 database: "iq_db"
+               )
+
+      assert insert_paren_table_err ==
+               "This feature is not implemented: Query TABLE main not implemented yet"
+
+      assert {:error, %{status: 400, body: time_with_err}} =
+               Local.query_sql(
+                 conn,
+                 "UPDATE m SET host = CAST(1 AS time with)",
+                 database: "iq_db"
+               )
+
+      assert time_with_err ==
+               ~S[SQL error: ParserError("Expected: TIME, found: ) at Line: 1, Column: 40")]
+
+      assert {:error, %{status: 400, body: time_with_time_err}} =
+               Local.query_sql(
+                 conn,
+                 "UPDATE m SET host = CAST(1 AS time with time x)",
+                 database: "iq_db"
+               )
+
+      assert time_with_time_err ==
+               ~S[SQL error: ParserError("Expected: ZONE, found: x at Line: 1, Column: 46")]
     end
   end
 end

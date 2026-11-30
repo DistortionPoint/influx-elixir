@@ -36,8 +36,6 @@ defmodule InfluxElixir.Client.Local.SQLDmlInsert do
   require SQLDdl
   require SQLLimits
 
-  @query_body "SELECT, VALUES, or a subquery in the query body"
-
   @typep token :: SQLTokenizer.token()
 
   @typep source ::
@@ -154,7 +152,7 @@ defmodule InfluxElixir.Client.Local.SQLDmlInsert do
   @spec column_list([token()]) ::
           {:ok, [{binary(), boolean()}] | nil, [token()]} | {:error, SQLError.t()}
   defp column_list([{:symbol, "(", _u, _l, _c}, {:word, _p, word, _l2, _c2} | _rest] = source)
-       when word in ["SELECT", "WITH"],
+       when SQLDdl.is_subquery_head(word),
        do: {:ok, nil, source}
 
   defp column_list([{:symbol, "(", _u, _l, _c} | rest]), do: listed(rest, [])
@@ -181,7 +179,7 @@ defmodule InfluxElixir.Client.Local.SQLDmlInsert do
   @spec source([token()], term(), token()) ::
           {:ok, source(), [token()]} | {:error, SQLError.t()} | {:refuse, SQLDml.reason()}
   defp source([token], _listed, _stop) when SQLDdl.is_end_of(token),
-    do: {:error, SQLDdl.expected(@query_body, token)}
+    do: {:error, SQLDdl.expected(SQLDdl.query_body_expected(), token)}
 
   defp source([{:word, _p, "VALUES", _l, _c} | rest], _listed, _stop) do
     with {:ok, rows, trailing} <- SQLDmlExpr.rows(rest), do: {:ok, {:values, rows}, trailing}
@@ -207,7 +205,7 @@ defmodule InfluxElixir.Client.Local.SQLDmlInsert do
 
   defp source([{kind, _printed, _u, _l, _c} = token | _rest], _listed, _stop)
        when kind in [:word, :number, :string],
-       do: {:error, SQLDdl.expected(@query_body, token)}
+       do: {:error, SQLDdl.expected(SQLDdl.query_body_expected(), token)}
 
   defp source(_tokens, _listed, _stop),
     do: {:refuse, "an insert whose source the double does not read"}

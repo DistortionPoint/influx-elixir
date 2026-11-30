@@ -251,7 +251,7 @@ defmodule InfluxElixir.Client.Local.SQLDml do
       cond do
         clauses.returning -> SQLError.planning("Update-returning clause not yet supported")
         conflict? -> SQLError.planning("ON conflict not supported")
-        clauses.limit -> limit_error()
+        clauses.limit -> SQLError.not_implemented("Update-limit clause not supported")
         true -> updated(reference, clauses, env)
       end
     else
@@ -280,10 +280,6 @@ defmodule InfluxElixir.Client.Local.SQLDml do
          {:ok, clauses} <- SQLDmlExpr.clauses(rest ++ [stop]),
          do: {:ok, reference, clauses, conflict?}
   end
-
-  @spec limit_error() :: map()
-  defp limit_error,
-    do: SQLError.not_implemented("Update-limit clause not supported")
 
   @spec updated([binary()], SQLDmlExpr.clauses(), env()) :: SQLError.t() | map()
   defp updated(reference, clauses, env) do
@@ -348,13 +344,13 @@ defmodule InfluxElixir.Client.Local.SQLDml do
 
       {names, _value} ->
         name = SQLDmlExpr.last_name(names)
-        if name in columns, do: :ok, else: {:error, no_target(name, qualifier, columns)}
+
+        if name in columns,
+          do: :ok,
+          else:
+            {:error, SQLDmlName.no_field(SQLDmlName.quote_ident(name), name, qualifier, columns)}
     end)
   end
-
-  @spec no_target(binary(), binary(), [binary()]) :: map()
-  defp no_target(name, qualifier, columns),
-    do: SQLDmlName.no_field(SQLDmlName.quote_ident(name), name, qualifier, columns)
 
   defp values(assignments, ctx) do
     assigned =
