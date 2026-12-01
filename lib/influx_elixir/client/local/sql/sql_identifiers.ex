@@ -152,6 +152,14 @@ defmodule InfluxElixir.Client.Local.SQLIdentifiers do
   def printed_quoted(raw_body, mark),
     do: <<mark>> <> String.replace(raw_body, <<mark, mark>>, <<mark>>) <> <<mark>>
 
+  @doc """
+  The engine's printed form of a number token returned by `take_number/1`:
+  `"0x" <> digits` becomes `"X'" <> digits <> "'"`, and any other number stays as written.
+  """
+  @spec printed_number(binary()) :: binary()
+  def printed_number("0x" <> digits), do: "X'" <> digits <> "'"
+  def printed_number(token), do: token
+
   @doc "Whether every byte of `text` is ASCII (`< 128`)."
   @spec ascii?(binary()) :: boolean()
   def ascii?(<<byte, rest::binary>>) when byte < 128, do: ascii?(rest)

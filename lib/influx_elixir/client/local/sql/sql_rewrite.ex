@@ -16,31 +16,16 @@ defmodule InfluxElixir.Client.Local.SQLRewrite do
   #     to create the table, which `into?/1` says
   #   * a word of the grammar after `AS` (`AS having`) is a name: it is written quoted
 
-  alias InfluxElixir.Client.Local.{InfluxQLLex, SQLDmlName, SQLIdentifiers, SQLLiteral}
+  alias InfluxElixir.Client.Local.{
+    InfluxQLLex,
+    SQLDmlName,
+    SQLIdentifiers,
+    SQLLiteral,
+    SQLTokenizer
+  }
 
   @typep token :: {:space | :word | :quoted | :backtick | :string | :symbol | :other, binary()}
 
-  @symbols [
-    "<=>",
-    "!~~*",
-    "!~~",
-    "~~*",
-    "~~",
-    "//",
-    "!~*",
-    "<>",
-    "!=",
-    "<=",
-    ">=",
-    "||",
-    "~*",
-    "!~",
-    "<<",
-    ">>",
-    "::",
-    "->",
-    "=="
-  ]
   @from_ends ~w(WHERE GROUP HAVING ORDER LIMIT OFFSET FETCH UNION EXCEPT INTERSECT WINDOW QUALIFY)
   @not_names ~w(SELECT WITH VALUES LATERAL UNNEST TABLE)
   @structural ~w(SELECT FROM WHERE GROUP HAVING ORDER LIMIT OFFSET FETCH UNION EXCEPT INTERSECT
@@ -49,6 +34,7 @@ defmodule InfluxElixir.Client.Local.SQLRewrite do
   # Words after which a word is an operand: it begins an item or an expression.
   @operand_words ~w(SELECT DISTINCT ALL AS AND OR NOT XOR IS IN LIKE ILIKE BETWEEN CASE WHEN
     THEN ELSE)
+  @cast_words ~w(CAST TRY_CAST SAFE_CAST)
 
   @doc "Whether the statement (a plain `SELECT`, once `SQLSyntax` has read it) has an `INTO`."
   @spec into?(binary()) :: boolean()
@@ -112,7 +98,10 @@ defmodule InfluxElixir.Client.Local.SQLRewrite do
         tokens(rest, [{:other, number} | acc])
 
       true ->
-        symbol = Enum.find(@symbols, &String.starts_with?(text, &1)) || <<c::utf8>>
+        symbol =
+          Enum.find(SQLTokenizer.multi_char_symbols(), &String.starts_with?(text, &1)) ||
+            <<c::utf8>>
+
         tokens(InfluxQLLex.rest_after(text, symbol), [{:symbol, symbol} | acc])
     end
   end
@@ -147,7 +136,7 @@ defmodule InfluxElixir.Client.Local.SQLRewrite do
   # An `INTO` where an item begins is a column's name (`SELECT into`, `SELECT n + into`).
   @spec without_into([token()]) :: {[token()], boolean()}
   defp without_into(tokens) do
-    case split_into(tokens, [], nil) do
+    case split_into(tokens, 0, [], nil) do
       nil ->
         {tokens, false}
 
@@ -158,23 +147,30 @@ defmodule InfluxElixir.Client.Local.SQLRewrite do
     end
   end
 
-  # The tokens before the first `INTO` that follows a complete item (or the comma of a trailing
-  # one) and those after it; `nil` when there is none.
-  @spec split_into([token()], [token()], token() | nil) :: {[token()], [token()]} | nil
-  defp split_into([], _before, _previous), do: nil
+  # The tokens before the first top-level `INTO` that follows a complete item (or the comma of a
+  # trailing one) and those after it; `nil` when there is none.
+  @spec split_into([token()], non_neg_integer(), [token()], token() | nil) ::
+          {[token()], [token()]} | nil
+  defp split_into([], _depth, _before, _previous), do: nil
 
-  defp split_into([token | rest], before, previous) do
+  defp split_into([token | rest], depth, before, previous) do
     cond do
-      word_is?(token, "INTO") and (item_end?(previous) or previous == {:symbol, ","}) ->
+      depth == 0 and word_is?(token, "INTO") and
+          (item_end?(previous) or previous == {:symbol, ","}) ->
         {Enum.reverse(before), rest}
 
       space?(token) ->
-        split_into(rest, [token | before], previous)
+        split_into(rest, depth, [token | before], previous)
 
       true ->
-        split_into(rest, [token | before], following(token, previous))
+        split_into(rest, next_depth(token, depth), [token | before], following(token, previous))
     end
   end
+
+  @spec next_depth(token(), non_neg_integer()) :: non_neg_integer()
+  defp next_depth({:symbol, "("}, depth), do: depth + 1
+  defp next_depth({:symbol, ")"}, depth), do: max(depth - 1, 0)
+  defp next_depth(_token, depth), do: depth
 
   # What the next token is read after: a `*` is the wildcard of an item where no expression
   # ends before it (that wildcard ends the item), and a multiplication otherwise.
@@ -244,28 +240,40 @@ defmodule InfluxElixir.Client.Local.SQLRewrite do
 
   # The engine takes any word after an `AS` as the name (`SELECT host AS having`), which the
   # clause readers would take for the clause: it is quoted. An `AS` where an item begins is a
-  # column's name, and the name after an `AS` is not another `AS` (`host AS as`).
+  # column's name, the name after an `AS` is not another `AS` (`host AS as`), and the `AS` of a
+  # `CAST(...)`, `TRY_CAST(...)` or `SAFE_CAST(...)` names a data type, not an alias.
   @spec keyword_aliases([token()]) :: [token()]
-  defp keyword_aliases(tokens), do: keyword_aliases(tokens, nil)
+  defp keyword_aliases(tokens), do: keyword_aliases(tokens, nil, [])
 
-  @spec keyword_aliases([token()], token() | nil) :: [token()]
-  defp keyword_aliases([{:word, as} = token | rest], previous) do
+  @spec keyword_aliases([token()], token() | nil, [boolean()]) :: [token()]
+  defp keyword_aliases([{:word, as} = token | rest], previous, stack) do
     with "AS" <- String.upcase(as),
+         false <- match?([true | _outer], stack),
          true <- item_end?(previous),
          {blank, [{:word, name} | more]} <- Enum.split_while(rest, &space?/1) do
-      [token | blank] ++ [alias_name(name) | keyword_aliases(more, {:word, name})]
+      [token | blank] ++ [alias_name(name) | keyword_aliases(more, {:word, name}, stack)]
     else
-      _plain -> [token | keyword_aliases(rest, token)]
+      _plain -> [token | keyword_aliases(rest, token, stack)]
     end
   end
 
-  defp keyword_aliases([{:space, _text} = token | rest], previous),
-    do: [token | keyword_aliases(rest, previous)]
+  defp keyword_aliases([{:space, _text} = token | rest], previous, stack),
+    do: [token | keyword_aliases(rest, previous, stack)]
 
-  defp keyword_aliases([token | rest], previous),
-    do: [token | keyword_aliases(rest, following(token, previous))]
+  defp keyword_aliases([{:symbol, "("} = token | rest], previous, stack),
+    do: [token | keyword_aliases(rest, token, [cast_word?(previous) | stack])]
 
-  defp keyword_aliases([], _previous), do: []
+  defp keyword_aliases([{:symbol, ")"} = token | rest], _previous, stack),
+    do: [token | keyword_aliases(rest, token, Enum.drop(stack, 1))]
+
+  defp keyword_aliases([token | rest], previous, stack),
+    do: [token | keyword_aliases(rest, following(token, previous), stack)]
+
+  defp keyword_aliases([], _previous, _stack), do: []
+
+  @spec cast_word?(token() | nil) :: boolean()
+  defp cast_word?({:word, word}), do: String.upcase(word) in @cast_words
+  defp cast_word?(_token), do: false
 
   @spec alias_name(binary()) :: token()
   defp alias_name(name) do

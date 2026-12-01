@@ -237,12 +237,7 @@ defmodule InfluxElixir.Client.Local.SQLEval do
 
   # A comparison with a null side is unknown.
   @spec compare(SQLExpr.comparison(), value(), value()) :: boolean() | nil
-  defp compare(_op, left, right) when is_nil(left) or is_nil(right), do: nil
-
-  defp compare(op, left, right) do
-    SQLCompare.wide_decimal_float(left, right)
-    SQLCompare.compare(left, op, right)
-  end
+  defp compare(op, left, right), do: SQLCompare.compare3(left, op, right)
 
   @spec either(boolean() | nil, boolean() | nil) :: boolean() | nil
   defp either(_left, true), do: true
@@ -320,8 +315,7 @@ defmodule InfluxElixir.Client.Local.SQLEval do
   defp admits?(_other, _literals), do: false
 
   @spec unsigned(term()) :: term()
-  defp unsigned(value) when is_integer(value) and value >= 0, do: {:u, value}
-  defp unsigned(value), do: value
+  defp unsigned(value), do: SQLNumber.to_unsigned(value)
 
   # An argument of `log` in the form the optimizer compares it in.
   @spec log_form(SQLExpr.t()) :: SQLExpr.t()

@@ -81,6 +81,19 @@ defmodule InfluxElixir.Client.Local.SQLCompare do
     end
   end
 
+  @doc """
+  Three-valued comparison: `nil` when either side is `nil`, otherwise
+  `compare(left, op, right)` (checking `wide_decimal_float/2` when `check_wide?` is `true`).
+  """
+  @spec compare3(term(), atom(), term(), boolean()) :: boolean() | nil
+  def compare3(left, op, right, check_wide? \\ true)
+  def compare3(left, _op, right, _check_wide?) when is_nil(left) or is_nil(right), do: nil
+
+  def compare3(left, op, right, check_wide?) do
+    if check_wide?, do: wide_decimal_float(left, right)
+    compare(left, op, right)
+  end
+
   @doc "Whether `actual op value` holds; a null on either side is not true."
   @spec compare(term(), atom(), term()) :: boolean()
   def compare(nil, _op, _value), do: false

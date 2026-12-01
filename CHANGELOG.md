@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **`Client.Local.SQLRewrite` matched `INTO` inside parenthesized expressions (`SELECT coalesce(1, into) INTO t2 FROM m`) and quoted structural keywords used as target type names inside `CAST(x AS <keyword>)`, `TRY_CAST(x AS <keyword>)`, and `SAFE_CAST(x AS <keyword>)`.**
+  `SQLRewrite.split_into/4` now tracks parenthesis depth and only splits on `INTO` at depth `0` so an `into` identifier inside function arguments or parenthesized expressions does not shadow a top-level `SELECT ... INTO` clause, `SQLRewrite.keyword_aliases/3` tracks whether an open parenthesis belongs to `CAST`, `TRY_CAST`, or `SAFE_CAST` so `CAST(1 AS order)` and `TRY_CAST(1 AS having)` do not rewrite the target type word into `"order"` or `"having"`, and `SQLRewrite.tokens/2` now scans multi-character symbols via `SQLTokenizer.multi_char_symbols/0` (including `"=>"`).
+
+### Changed
+- **Consolidated duplicate helpers across `Client.Local` (`SQLCompare`, `SQLCondition`, `SQLEval`, `SQLExecutor`, `SQLIdentifiers`, `SQLNumber`, `SQLRewrite`, `SQLStatement`, `SQLSyntax`, and `SQLTokenizer`).**
+  Added `SQLCompare.compare3/4` for three-valued (`nil`-propagating) comparisons across `SQLCondition.compare_values/4`, `SQLCondition.time_compare/3`, `SQLCondition.compare3/4`, and `SQLEval.compare/3`, added `SQLNumber.to_unsigned/1` for reuse across `SQLEval.unsigned/1` and `SQLExecutor.tag_unsigned/2`, added `SQLIdentifiers.printed_number/1` for reuse across `SQLStatement.number/1` and `SQLTokenizer.number/4`, exposed `SQLTokenizer.multi_char_symbols/0` for reuse in `SQLRewrite.tokens/2` (removing `SQLRewrite.@symbols`), and reused `SQLDdl.is_subquery_head/1` in `SQLSyntax.bare_name?/1`.
+
 ## [0.1.75] - 2026-11-30
 
 ### Fixed

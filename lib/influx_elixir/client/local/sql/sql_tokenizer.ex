@@ -18,7 +18,7 @@ defmodule InfluxElixir.Client.Local.SQLTokenizer do
   @typedoc "The tokens of a text, the last one the end of the text."
   @type tokens :: [token()]
 
-  @symbols [
+  @multi_char_symbols [
     "<=>",
     "==",
     "=>",
@@ -38,27 +38,35 @@ defmodule InfluxElixir.Client.Local.SQLTokenizer do
     "<<",
     ">>",
     "::",
-    "->",
-    "(",
-    ")",
-    ",",
-    ".",
-    "*",
-    "+",
-    "-",
-    "/",
-    "%",
-    "=",
-    "<",
-    ">",
-    "~",
-    "&",
-    "|",
-    "^",
-    "[",
-    "]",
-    ":"
+    "->"
   ]
+
+  @symbols @multi_char_symbols ++
+             [
+               "(",
+               ")",
+               ",",
+               ".",
+               "*",
+               "+",
+               "-",
+               "/",
+               "%",
+               "=",
+               "<",
+               ">",
+               "~",
+               "&",
+               "|",
+               "^",
+               "[",
+               "]",
+               ":"
+             ]
+
+  @doc "The multi-character operator and punctuation symbols of a SQL text, longest first."
+  @spec multi_char_symbols() :: [binary()]
+  def multi_char_symbols, do: @multi_char_symbols
 
   @typedoc """
   What the tokenizer makes of a text: its tokens, `:bail` for a text it does not read, or the
@@ -276,8 +284,8 @@ defmodule InfluxElixir.Client.Local.SQLTokenizer do
   @spec number(binary(), pos_integer(), pos_integer(), tokens()) :: result()
   defp number(text, line, col, acc) do
     case SQLIdentifiers.take_number(text) do
-      {"0x" <> digits = raw, _rest} ->
-        raw_token(text, raw, :literal, "X'" <> digits <> "'", line, col, acc)
+      {"0x" <> _digits = raw, _rest} ->
+        raw_token(text, raw, :literal, SQLIdentifiers.printed_number(raw), line, col, acc)
 
       {literal, _rest} ->
         emit(text, literal, :number, line, col, acc)

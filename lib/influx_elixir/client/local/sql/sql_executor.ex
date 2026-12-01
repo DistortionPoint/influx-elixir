@@ -693,7 +693,7 @@ defmodule InfluxElixir.Client.Local.SQLExecutor do
   @spec tag_unsigned(binary(), map()) :: map()
   defp tag_unsigned(column, fields) do
     case fields do
-      %{^column => value} when is_integer(value) -> Map.put(fields, column, {:u, value})
+      %{^column => value} -> Map.put(fields, column, SQLNumber.to_unsigned(value))
       _no_integer -> fields
     end
   end

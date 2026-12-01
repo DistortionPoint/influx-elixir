@@ -394,6 +394,11 @@ defmodule InfluxElixir.Client.Local.SQLNumber do
   def integer_of({:int, _bits, value}), do: value
   def integer_of(value) when is_integer(value), do: value
 
+  @doc "Tags a non-negative integer as a `UInt64` (`{:u, value}`), leaving any other value as it is."
+  @spec to_unsigned(term()) :: term()
+  def to_unsigned(value) when is_integer(value) and value >= 0, do: {:u, value}
+  def to_unsigned(value), do: value
+
   @doc "The IEEE-754 square root of a float or special float value."
   @spec square_root(float() | special()) :: float() | special()
   def square_root(special) when special in [:inf, :nan], do: special

@@ -168,15 +168,8 @@ defmodule InfluxElixir.Client.Local.SQLCondition do
   # A comparison is unknown for a null operand; the float of one that is not a
   # literal is checked against a decimal as it is read.
   @spec compare_values(term(), atom(), term(), term()) :: boolean() | nil
-  defp compare_values(nil, _op, _right, _operand), do: nil
-  defp compare_values(_left, _op, nil, _operand), do: nil
-
-  defp compare_values(left, op, right, {:expr, _expr}) do
-    SQLCompare.wide_decimal_float(left, right)
-    SQLCompare.compare(left, op, right)
-  end
-
-  defp compare_values(left, op, right, _literal), do: SQLCompare.compare(left, op, right)
+  defp compare_values(left, op, right, operand),
+    do: SQLCompare.compare3(left, op, right, match?({:expr, _expr}, operand))
 
   @spec truthy(point(), binary()) :: boolean() | nil
   defp truthy(point, column) do
@@ -201,13 +194,8 @@ defmodule InfluxElixir.Client.Local.SQLCondition do
   defp time_condition(ts, op, value), do: time_compare(ts, op, value)
 
   @spec time_compare(integer() | nil, atom(), SQLParser.time_value()) :: boolean() | nil
-  defp time_compare(ts, op, bound) do
-    case {ts, to_nanoseconds(bound)} do
-      {nil, _bound} -> nil
-      {_ts, nil} -> nil
-      {ts, ns} -> SQLCompare.compare(ts, op, ns)
-    end
-  end
+  defp time_compare(ts, op, bound),
+    do: SQLCompare.compare3(ts, op, to_nanoseconds(bound), false)
 
   @spec time_in(integer() | nil, [SQLParser.time_value()]) :: boolean() | nil
   defp time_in(nil, _values), do: nil
@@ -319,12 +307,8 @@ defmodule InfluxElixir.Client.Local.SQLCondition do
   defp right_value(_point, literal), do: literal
 
   @spec compare3(point(), term(), atom(), term()) :: boolean() | nil
-  defp compare3(point, actual, op, bound) do
-    case right_value(point, bound) do
-      nil -> nil
-      value -> SQLCompare.compare(actual, op, value)
-    end
-  end
+  defp compare3(point, actual, op, bound),
+    do: SQLCompare.compare3(actual, op, right_value(point, bound), false)
 
   # The parser has already turned every `time` comparand into nanoseconds or
   # a `now()` offset; `now()` is resolved here, at execution, as the engine

@@ -1221,7 +1221,7 @@ defmodule InfluxElixir.Client.Local.SQLSyntax do
 
   defp bare_name?([{kind, _p, upper, _l, _c} | rest]) when kind in [:word, :quoted],
     do:
-      upper not in ["SELECT", "WITH", "VALUES", "LATERAL", "UNNEST", "TABLE"] and
+      not SQLDdl.is_subquery_head(upper) and upper not in ["LATERAL", "UNNEST"] and
         closed?(qualified(rest))
 
   defp bare_name?(_tokens), do: false

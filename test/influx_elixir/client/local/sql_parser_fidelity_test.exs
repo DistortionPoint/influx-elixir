@@ -21,10 +21,13 @@ defmodule InfluxElixir.Client.Local.SQLParserFidelityTest do
     SQLCompare,
     SQLCondition,
     SQLDdl,
+    SQLIdentifiers,
+    SQLNumber,
     SQLParser,
     SQLPredicate,
     SQLPredicates,
     SQLRegexRewrite,
+    SQLRewrite,
     SQLStatement,
     SQLWhere
   }
@@ -88,6 +91,14 @@ defmodule InfluxElixir.Client.Local.SQLParserFidelityTest do
       assert SQLCompare.text(:inf) == "inf"
       assert SQLCompare.text(:neg_inf) == "-inf"
       assert SQLCompare.text(:nan) == "NaN"
+      assert SQLCompare.compare3(nil, :eq, 1) == nil
+      assert SQLCompare.compare3(1, :eq, nil) == nil
+      assert SQLCompare.compare3(2, :gt, 1, false) == true
+      assert SQLNumber.to_unsigned(7) == {:u, 7}
+      assert SQLNumber.to_unsigned(-1) == -1
+      assert SQLNumber.to_unsigned("x") == "x"
+      assert SQLIdentifiers.printed_number("0x1f") == "X'1f'"
+      assert SQLIdentifiers.printed_number("42") == "42"
     end
 
     test "SQLDdl.error returns nil for non-matching statement shapes" do
@@ -688,6 +699,34 @@ defmodule InfluxElixir.Client.Local.SQLParserFidelityTest do
 
       assert time_with_time_err ==
                ~S[SQL error: ParserError("Expected: ZONE, found: x at Line: 1, Column: 46")]
+
+      assert SQLRewrite.into?("SELECT coalesce(1, into) INTO t2 FROM m")
+
+      assert SQLRewrite.apply("SELECT coalesce(1, into) INTO t2 FROM m") ==
+               "SELECT coalesce(1, into)   FROM m"
+
+      assert {:error, %{status: 400, body: into_ddl_err}} =
+               Local.query_sql(
+                 conn,
+                 "SELECT coalesce(1, i) INTO t2 FROM m",
+                 database: "iq_db"
+               )
+
+      assert into_ddl_err == "Error during planning: DDL not supported: CreateMemoryTable"
+
+      assert SQLRewrite.apply("SELECT CAST(1 AS order) FROM m") ==
+               "SELECT CAST(1 AS order) FROM m"
+
+      assert SQLRewrite.apply("SELECT TRY_CAST(1 AS having) FROM m") ==
+               "SELECT TRY_CAST(1 AS having) FROM m"
+
+      assert SQLRewrite.apply("SELECT CAST(1 AS int) AS order FROM m") ==
+               ~S[SELECT CAST(1 AS int) AS "order" FROM m]
+
+      assert {:error, %{status: 400, body: cast_kw_err}} =
+               SQLParser.parse_select(SQLRewrite.apply("SELECT CAST(1 AS order) FROM m"))
+
+      assert cast_kw_err == "Client.Local: a cast to the type order"
     end
   end
 end

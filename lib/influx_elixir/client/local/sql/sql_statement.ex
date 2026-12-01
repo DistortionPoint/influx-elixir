@@ -483,10 +483,8 @@ defmodule InfluxElixir.Client.Local.SQLStatement do
   @spec number(binary()) :: {:ok, binary()} | nil
   defp number(text) do
     if SQLIdentifiers.number_start?(text) do
-      case SQLIdentifiers.take_number(text) do
-        {"0x" <> digits, _rest} -> {:ok, "X'#{digits}'"}
-        {token, _rest} -> {:ok, token}
-      end
+      {token, _rest} = SQLIdentifiers.take_number(text)
+      {:ok, SQLIdentifiers.printed_number(token)}
     end
   end
 
