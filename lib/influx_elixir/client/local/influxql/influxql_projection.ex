@@ -170,7 +170,15 @@ defmodule InfluxElixir.Client.Local.InfluxQLProjection do
   @spec star_columns(schema()) :: [binary()]
   defp star_columns(%{tags: tags, types: types, dimensions: dimensions, regex?: regex?}) do
     shown = if regex?, do: MapSet.intersection(tags, MapSet.new(dimensions)), else: tags
-    (Map.keys(types) ++ (MapSet.to_list(shown) -- dimensions)) |> Enum.uniq() |> Enum.sort()
+    star_columns(types, shown, dimensions)
+  end
+
+  @doc "The sorted column names `*` expands to for `types`, `shown_tags`, and `grouped_tags`."
+  @spec star_columns(%{binary() => atom()}, MapSet.t(binary()), [binary()]) :: [binary()]
+  def star_columns(types, shown_tags, grouped_tags) do
+    (Map.keys(types) ++ (MapSet.to_list(shown_tags) -- grouped_tags))
+    |> Enum.uniq()
+    |> Enum.sort()
   end
 
   # The columns of one item, each with the name the select list gives it.

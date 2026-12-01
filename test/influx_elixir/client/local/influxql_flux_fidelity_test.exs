@@ -201,6 +201,36 @@ defmodule InfluxElixir.Client.Local.InfluxQLFluxFidelityTest do
       assert {:ok, rows} = iql(conn, "SHOW MEASUREMENTS")
       assert Enum.map(rows, & &1["name"]) === ["aa", "mm", "o", "zz"]
     end
+
+    test "regex columns and call arguments containing commas, parens, casts, dots, or keywords",
+         %{conn: conn} do
+      assert {:ok, :written} =
+               Local.write(
+                 conn,
+                 ~S|rx v1=1.0,(a)=2.0,a.b.c.d=3.0,a::bad=4.0,a\ +\ from=5.0,fn(select)=6.0,into=7.0,a;b=8.0,a--b=9.0 1000|,
+                 database: "db"
+               )
+
+      assert {:ok, [row]} =
+               iql(conn, ~S"SELECT /^v\d{1,2}$/, /[(]a[)]/, /into/, /a;b/, /a--b/ FROM rx")
+
+      assert row["v1"] === 1.0
+      assert row["(a)"] === 2.0
+      assert row["into"] === 7.0
+      assert row["a;b"] === 8.0
+      assert row["a--b"] === 9.0
+
+      assert {:ok, [agg_row]} =
+               iql(
+                 conn,
+                 ~S"SELECT mean(/a.b.c.d/), count(/a::bad/), sum(/a \+ from/), max(/fn\(select\)/) FROM rx"
+               )
+
+      assert agg_row["mean_a.b.c.d"] === 3.0
+      assert agg_row["count_a::bad"] === 1
+      assert agg_row["sum_a + from"] === 5.0
+      assert agg_row["max_fn(select)"] === 6.0
+    end
   end
 
   # ---------------------------------------------------------------------------

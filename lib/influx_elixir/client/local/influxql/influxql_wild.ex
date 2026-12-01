@@ -23,6 +23,7 @@ defmodule InfluxElixir.Client.Local.InfluxQLWild do
     InfluxQLExpr,
     InfluxQLGroup,
     InfluxQLNames,
+    InfluxQLProjection,
     InfluxQLRegex,
     InfluxQLText
   }
@@ -77,10 +78,8 @@ defmodule InfluxElixir.Client.Local.InfluxQLWild do
   # own; a name taken twice is numbered by `InfluxQLNames`.
   @spec star_columns(InfluxQL.query(), %{binary() => atom()}, MapSet.t(binary())) :: [term()]
   defp star_columns(%{group_by: dimensions}, types, tags) do
-    names =
-      Map.keys(types) ++ (MapSet.to_list(tags) -- InfluxQLGroup.grouped_tags(dimensions, tags))
-
-    for name <- names |> Enum.uniq() |> Enum.sort(), do: {:column, name, name}
+    grouped = InfluxQLGroup.grouped_tags(dimensions, tags)
+    for name <- InfluxQLProjection.star_columns(types, tags, grouped), do: {:column, name, name}
   end
 
   defp wild?({:wild_column, _target}), do: true

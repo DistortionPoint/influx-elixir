@@ -51,7 +51,6 @@ defmodule InfluxElixir.Client.Local.InfluxQLArgs do
   @name ~r/\A[A-Za-z_]\w*/
   # The characters the parser is known to stop at after an operand.
   @stops ~r/\A[A-Za-z0-9_.'"#:}!=<>\[\]{~\\@?`$\x80-\xFF]/
-  @types ~w(float integer unsigned string boolean field tag)
   @param ~r/\A\$[\w"]/
   @param_token ~r/\A\$(?:\w+|"[^"]*"?)/
   @no_operand ~w(# @ { } [ ] \\ ~ ` ; : ? % & | ^ < > = ! . $ , \) \f \v)
@@ -334,15 +333,9 @@ defmodule InfluxElixir.Client.Local.InfluxQLArgs do
     {:ok, at + byte_size(number)}
   end
 
-  defp primary(:string, _text, at, rest, _mode) do
+  defp primary(:string, _text, at, <<quote, tail::binary>>, _mode) do
     # The closing quote is optional: the text may end inside the literal, which is its own error.
-    size =
-      case :binary.match(rest, binary_part(rest, 0, 1), scope: {1, byte_size(rest) - 1}) do
-        {close, 1} -> close + 1
-        :nomatch -> byte_size(rest)
-      end
-
-    {:ok, at + size}
+    {:ok, at + 1 + InfluxQLText.masked_literal_size(tail, quote)}
   end
 
   # A `*` is an operand in a select list (`count(*)`), and none in a condition's call: the
@@ -445,7 +438,7 @@ defmodule InfluxElixir.Client.Local.InfluxQLArgs do
   # The type of the engine's after `::`, and nothing of a second.
   defp typed(text, rest, stop) do
     with [type] <- Regex.run(@name, rest),
-         true <- String.downcase(type) in @types,
+         true <- InfluxQLText.cast_type?(type),
          end_at = stop + 2 + byte_size(type),
          false <- String.starts_with?(binary_part(text, end_at, byte_size(text) - end_at), "::") do
       {:ok, end_at}

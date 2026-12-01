@@ -191,11 +191,11 @@ defmodule InfluxElixir.Client.Local.InfluxQLSelectCheck do
     end
   end
 
-  # The regular expressions for columns (the first of an item, or the one after `AS`), as
-  # zeros byte for byte (an operand that is no name).
+  # The regular expressions for columns or call arguments (the first of an item, inside `(`, or
+  # the one after `AS`), as zeros byte for byte (an operand that is no name).
   @spec mask_regex_columns(binary()) :: binary()
   defp mask_regex_columns(text) do
-    Regex.replace(~q/(?:\A|,|\bAS)\s*\/((?:[^\/\\]|\\.)+)\//i, text, fn all, body ->
+    Regex.replace(~q/(?:\A|[,(]|\bAS)\s*\/((?:[^\/\\]|\\.)+)\//i, text, fn all, body ->
       String.replace(all, "/" <> body <> "/", String.duplicate("0", byte_size(body) + 2))
     end)
   end
@@ -242,21 +242,25 @@ defmodule InfluxElixir.Client.Local.InfluxQLSelectCheck do
 
   # The comma-separated pieces of a text (its literals masked), each with its
   # offset in the statement. A comma inside parentheses (`percentile(f, 95)`)
-  # does not separate.
+  # or a regular expression column (`/a,b/`) does not separate.
   @spec comma_pieces(binary(), non_neg_integer()) :: [{binary(), non_neg_integer()}]
   @doc false
   def comma_pieces(text, base) do
     text
-    |> split_top_level(0, 0, [])
+    |> split_top_level(mask_regex_columns(text), 0, 0, [])
     |> Enum.map_reduce(base, &{{&1, &2}, &2 + byte_size(&1) + 1})
     |> elem(0)
   end
 
-  @spec split_top_level(binary(), non_neg_integer(), non_neg_integer(), [binary()]) :: [binary()]
-  defp split_top_level(text, from, depth, pieces) do
-    case top_level_comma(text, from, depth) do
-      nil -> Enum.reverse([binary_part(text, from, byte_size(text) - from) | pieces])
-      at -> split_top_level(text, at + 1, 0, [binary_part(text, from, at - from) | pieces])
+  @spec split_top_level(binary(), binary(), non_neg_integer(), non_neg_integer(), [binary()]) ::
+          [binary()]
+  defp split_top_level(text, masked, from, depth, pieces) do
+    case top_level_comma(masked, from, depth) do
+      nil ->
+        Enum.reverse([binary_part(text, from, byte_size(text) - from) | pieces])
+
+      at ->
+        split_top_level(text, masked, at + 1, 0, [binary_part(text, from, at - from) | pieces])
     end
   end
 
@@ -392,14 +396,16 @@ defmodule InfluxElixir.Client.Local.InfluxQLSelectCheck do
 
   @spec long_name(binary(), non_neg_integer(), binary()) :: InfluxQLCheck.positioned() | nil
   defp long_name(text, start, whole) do
-    case Regex.run(@long_name, text, return: :index) do
+    masked = mask_regex_columns(text)
+
+    case Regex.run(@long_name, masked, return: :index) do
       [{from, length}] ->
-        parts = text |> binary_part(from, length) |> String.split(".")
+        parts = masked |> binary_part(from, length) |> String.split(".")
 
         dot_at =
           start + from + (parts |> Enum.take(3) |> Enum.map(&byte_size/1) |> Enum.sum()) + 2
 
-        case paren_context(binary_part(text, 0, from)) do
+        case paren_context(binary_part(masked, 0, from)) do
           :item -> engine(start, InfluxQLError.syntax_error_body(:nom, 0, whole))
           :call -> engine(dot_at, InfluxQLError.syntax_error_body(:failure, dot_at, whole))
           :group -> InfluxQLCheck.refuse(start + from, @long_name_refusal)
@@ -427,8 +433,6 @@ defmodule InfluxElixir.Client.Local.InfluxQLSelectCheck do
   # after a `*` and "invalid data type" after a name. `FIELD` and `TAG` are read in any case,
   # and so are the types of a name. A `::` after anything else (a call, a regular
   # expression, a number, another type) is read as another failure: left to the other checks.
-  @field_types ~w(field tag)
-  @data_types ~w(float integer unsigned string boolean field tag)
   @cast_name ~q/((?:[A-Za-z_]\w*|"_*")(?:\.(?:[A-Za-z_]\w*|"_*"))*)\z/
   @cast_star ~q/(?:\A|[,(])\s*\*\z/
 
@@ -436,7 +440,7 @@ defmodule InfluxElixir.Client.Local.InfluxQLSelectCheck do
   defp bad_cast(text, start, whole) do
     masked = mask_regex_columns(text)
 
-    text
+    masked
     |> :binary.matches("::")
     |> Enum.find_value(fn {at, 2} ->
       before = binary_part(masked, 0, at)
@@ -453,8 +457,8 @@ defmodule InfluxElixir.Client.Local.InfluxQLSelectCheck do
     end)
   end
 
-  defp valid_type?(:star, [word]), do: String.downcase(word) in @field_types
-  defp valid_type?(:name, [word]), do: String.downcase(word) in @data_types
+  defp valid_type?(:star, [word]), do: InfluxQLText.wildcard_type?(word)
+  defp valid_type?(:name, [word]), do: InfluxQLText.cast_type?(word)
   defp valid_type?(_kind, nil), do: false
 
   # What stands directly before a `::` (a blank between leaves the statement unparsed, verified
@@ -483,12 +487,14 @@ defmodule InfluxElixir.Client.Local.InfluxQLSelectCheck do
 
   @spec dangling_dot(binary()) :: :alias | :field | nil
   defp dangling_dot(text) do
+    masked = mask_regex_columns(text)
+
     @dotted
-    |> Regex.scan(text, return: :index)
+    |> Regex.scan(masked, return: :index)
     |> Enum.find_value(fn [{from, length}] ->
       stop = from + length
-      next = text |> binary_part(stop, byte_size(text) - stop) |> InfluxQLLex.trim_blanks()
-      before = text |> binary_part(0, from) |> InfluxQLLex.trim_trailing_blanks()
+      next = masked |> binary_part(stop, byte_size(masked) - stop) |> InfluxQLLex.trim_blanks()
+      before = masked |> binary_part(0, from) |> InfluxQLLex.trim_trailing_blanks()
 
       cond do
         next =~ ~q/\A(?:[A-Za-z_]|")/ and InfluxQLText.reserved_start(next) == nil -> nil
@@ -620,10 +626,12 @@ defmodule InfluxElixir.Client.Local.InfluxQLSelectCheck do
 
   @spec argument_hit(binary(), non_neg_integer(), binary()) :: {non_neg_integer(), binary()} | nil
   defp argument_hit(text, start, whole) do
+    masked = mask_regex_columns(text)
+
     ~q/[A-Za-z_]\w*\s*\(\s*([A-Za-z_]\w*)/
-    |> Regex.scan(text, return: :index)
+    |> Regex.scan(masked, return: :index)
     |> Enum.find_value(fn [_all, {from, _length}] ->
-      <<_skip::binary-size(from), word_and_rest::binary>> = text
+      <<_skip::binary-size(from), word_and_rest::binary>> = masked
 
       if InfluxQLText.reserved_start(word_and_rest) != nil,
         do: reserved_argument(word_and_rest, start + from, whole)

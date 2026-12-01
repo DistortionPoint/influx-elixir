@@ -53,7 +53,6 @@ defmodule InfluxElixir.Client.Local.InfluxQLGroup do
           optional(:rewrite_error) => binary() | nil
         }
 
-  @types ~w(float integer unsigned string boolean field tag)
   @after_clause ~q/^(?:ORDER|LIMIT|OFFSET|SLIMIT|SOFFSET)(?![\w])|^tz\s*\(/i
 
   @doc """
@@ -195,7 +194,7 @@ defmodule InfluxElixir.Client.Local.InfluxQLGroup do
   defp wildcard(ctx, pos) do
     after_star = pos + 1
 
-    case cast(ctx, after_star, ~w(tag field), :wildcard_type) do
+    case cast(ctx, after_star, InfluxQLText.wildcard_types(), :wildcard_type) do
       {:ok, stop} -> {:ok, :wildcard, stop}
       other -> other
     end
@@ -253,7 +252,8 @@ defmodule InfluxElixir.Client.Local.InfluxQLGroup do
   end
 
   defp named(ctx, name, stop) do
-    with {:ok, stop} <- cast(ctx, stop, @types, :data_type), do: {:ok, {:tag, name}, stop}
+    with {:ok, stop} <- cast(ctx, stop, InfluxQLText.cast_types(), :data_type),
+         do: {:ok, {:tag, name}, stop}
   end
 
   # An optional `::type` right after a name; a type word must be followed by

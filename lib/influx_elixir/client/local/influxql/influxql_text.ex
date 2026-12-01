@@ -37,10 +37,41 @@ defmodule InfluxElixir.Client.Local.InfluxQLText do
   # The functions the engine's parser accepts in a condition besides `now()`: the scalar math
   # functions and `date_part(<literal>, time)`.
   @math_functions ~w(abs sin cos tan asin acos atan atan2 exp log ln log2 log10 sqrt pow floor ceil round date_part)
+  @wildcard_types ~w(field tag)
+  @cast_types ~w(float integer unsigned string boolean field tag)
 
   @doc "Whether a function name (any case) is one a condition may call."
   @spec math_function?(binary()) :: boolean()
   def math_function?(name), do: String.downcase(name) in @math_functions
+
+  @doc "The type specifiers allowed after `*::` (`field`, `tag`)."
+  @spec wildcard_types() :: [binary()]
+  def wildcard_types, do: @wildcard_types
+
+  @doc "The type specifiers allowed after `<name>::` (`float`, `integer`, `unsigned`, `string`, `boolean`, `field`, `tag`)."
+  @spec cast_types() :: [binary()]
+  def cast_types, do: @cast_types
+
+  @doc "Whether `word` (any case) is a valid wildcard type specifier (`field` or `tag`)."
+  @spec wildcard_type?(binary()) :: boolean()
+  def wildcard_type?(word), do: String.downcase(word) in @wildcard_types
+
+  @doc "Whether `word` (any case) is a valid cast type specifier."
+  @spec cast_type?(binary()) :: boolean()
+  def cast_type?(word), do: String.downcase(word) in @cast_types
+
+  @doc """
+  The size of a masked quoted literal or regular expression in `rest` (the text after its opening
+  delimiter), up to and including the closing `delimiter` byte (or the full length of `rest` when
+  unterminated).
+  """
+  @spec masked_literal_size(binary(), byte()) :: non_neg_integer()
+  def masked_literal_size(rest, delimiter) do
+    case :binary.match(rest, <<delimiter>>) do
+      {at, 1} -> at + 1
+      :nomatch -> byte_size(rest)
+    end
+  end
 
   @doc """
   The reserved word a text starts with, as `{word, length}`, unless a `::`
@@ -131,11 +162,23 @@ defmodule InfluxElixir.Client.Local.InfluxQLText do
   """
   @spec mask_literals(binary()) :: binary()
   def mask_literals(statement) do
-    SQLMask.mask(statement,
+    statement
+    |> SQLMask.mask(
       blank: ?_,
       doubled: false,
       backslash: true,
       regex: true
+    )
+    |> mask_regex_literals()
+  end
+
+  defp mask_regex_literals(masked) do
+    Regex.replace(
+      ~q/(\A|\bSELECT|[,(]|\bAS)(\s*)\/(?!\*)((?:[^\/\\]|\\.)+)\//i,
+      masked,
+      fn _all, prefix, blanks, body ->
+        prefix <> blanks <> "/" <> String.duplicate("_", byte_size(body)) <> "/"
+      end
     )
   end
 

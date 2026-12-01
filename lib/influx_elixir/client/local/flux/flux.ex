@@ -1134,7 +1134,7 @@ defmodule InfluxElixir.Client.Local.Flux do
     do: do_split(rest, sep, depth + 1, false, current <> <<c>>, acc)
 
   defp do_split(<<c, rest::binary>>, sep, depth, false, current, acc) when c in [?), ?]],
-    do: do_split(rest, sep, depth - 1, false, current <> <<c>>, acc)
+    do: do_split(rest, sep, max(depth - 1, 0), false, current <> <<c>>, acc)
 
   defp do_split(text, sep, 0, false, current, acc) do
     if String.starts_with?(text, sep) do

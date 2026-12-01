@@ -12,7 +12,13 @@ defmodule InfluxElixir.Client.Local.InfluxQLParens do
   # parenthesis, after an operand the parenthesis is left over. The last
   # parenthesis left open decides.
 
-  alias InfluxElixir.Client.Local.{InfluxQLCheck, InfluxQLError, InfluxQLLex, InfluxQLTokens}
+  alias InfluxElixir.Client.Local.{
+    InfluxQLCheck,
+    InfluxQLError,
+    InfluxQLLex,
+    InfluxQLText,
+    InfluxQLTokens
+  }
 
   require InfluxQLLex
 
@@ -250,10 +256,10 @@ defmodule InfluxElixir.Client.Local.InfluxQLParens do
     do: scan(masked, at + 1, %{state | prev: :comma, after_group: false})
 
   defp read(<<quote, rest::binary>>, at, masked, state) when quote in [?', ?"],
-    do: scan(masked, at + 1 + literal_size(rest, quote), operand(state))
+    do: scan(masked, at + 1 + InfluxQLText.masked_literal_size(rest, quote), operand(state))
 
   defp read(<<?/, rest::binary>>, at, masked, %{prev: :regex_operator} = state),
-    do: scan(masked, at + 1 + literal_size(rest, ?/), operand(state))
+    do: scan(masked, at + 1 + InfluxQLText.masked_literal_size(rest, ?/), operand(state))
 
   defp read(<<two::binary-size(2), _rest::binary>>, at, masked, state)
        when two in ["=~", "!~", "!=", "<>", "<=", ">="],
@@ -359,15 +365,6 @@ defmodule InfluxElixir.Client.Local.InfluxQLParens do
     if found == nil or offset < elem(found, 0),
       do: %{state | found: {offset, kind, offset, limit}},
       else: state
-  end
-
-  # The size of a quoted literal or a regular expression whose contents are masked, after its
-  # opening character: up to and with the closing one.
-  defp literal_size(rest, closing) do
-    case :binary.match(rest, <<closing>>) do
-      {at, 1} -> at + 1
-      :nomatch -> byte_size(rest)
-    end
   end
 
   defp word_size(text), do: word_size(text, 0)
