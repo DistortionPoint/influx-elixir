@@ -5,11 +5,16 @@ defmodule InfluxElixir.Client.Local.FluxQuery do
   # cut as the engine cuts a field written with different types in different
   # shard groups. `Client.Local.query_flux/3` is the public entry point.
 
-  alias InfluxElixir.Client.Local.{Buckets, Flux, LineProtocolParser, Scope, Store}
+  alias InfluxElixir.Client.Local.{
+    Buckets,
+    Flux,
+    LineProtocolNumber,
+    LineProtocolParser,
+    Scope,
+    Store
+  }
 
   @type point_map :: LineProtocolParser.point()
-
-  @unsigned "iox::column_type::field::uinteger"
 
   @spec query_flux(InfluxElixir.Client.connection(), binary(), keyword()) ::
           InfluxElixir.Client.query_result()
@@ -61,7 +66,8 @@ defmodule InfluxElixir.Client.Local.FluxQuery do
       end
 
     unsigned =
-      for {{measurement, field, group}, @unsigned} <- kinds,
+      for {{measurement, field, group}, kind} <- kinds,
+          LineProtocolNumber.uinteger_kind?(kind),
           group < Map.get(cutoffs, {measurement, field}, group + 1),
           into: MapSet.new(),
           do: {measurement, field}

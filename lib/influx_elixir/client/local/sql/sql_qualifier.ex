@@ -18,7 +18,7 @@ defmodule InfluxElixir.Client.Local.SQLQualifier do
   # Keywords that can follow a table name are clauses (or constructs), never an alias.
   @not_an_alias ~w(AS WHERE GROUP ORDER LIMIT JOIN CROSS INNER LEFT RIGHT FULL OUTER NATURAL UNION EXCEPT INTERSECT HAVING OFFSET ON USING)
 
-  @cross_join_pattern ~r/(?i)(\bFROM\s+(?:"[^"]+"|(?:[^\s\\]|\\.)+)(?:\s+(?:AS\s+)?(?!CROSS\b)\w+)?)\s+CROSS\s+JOIN\s+("[^"]+"|(?:[^\s\\]|\\.)+)(?:\s+(?:AS\s+)?(?!(?:#{Enum.join(@not_an_alias, "|")})\b)(\w+))?/u
+  @cross_join_pattern ~r/(?i)(\bFROM\s+(?:"[^"]+"|(?:[^\s\\]|\\.)+)(?:\s+(?:AS\s+)?(?!CROSS\b)(?:"[^"]+"|\w+))?)\s+CROSS\s+JOIN\s+("[^"]+"|(?:[^\s\\]|\\.)+)(?:\s+(?:AS\s+)?(?!(?:#{Enum.join(@not_an_alias, "|")})\b)("[^"]+"|\w+))?/u
 
   @doc """
   Takes the right side of a `CROSS JOIN` out of the text, with the names it is
@@ -29,7 +29,7 @@ defmodule InfluxElixir.Client.Local.SQLQualifier do
     case Regex.run(@cross_join_pattern, SQLMask.hidden_from(sql), return: :index) do
       [{start, length}, left, table | alias_name] ->
         name = sql |> SQLMask.cut(table) |> table_name()
-        names = [name | Enum.map(alias_name, &SQLMask.cut(sql, &1))]
+        names = [name | Enum.map(alias_name, &(sql |> SQLMask.cut(&1) |> SQLLiteral.unquoted()))]
         tail = binary_part(sql, start + length, byte_size(sql) - start - length)
         {binary_part(sql, 0, start) <> SQLMask.cut(sql, left) <> tail, {name, names}}
 
@@ -43,7 +43,7 @@ defmodule InfluxElixir.Client.Local.SQLQualifier do
   # alias from FROM and the `qualifier.` prefixes outside string literals.
   # A keyword after the table is a clause (or an unsupported construct that
   # `check_clauses/1` will name), never an alias.
-  @from_alias_pattern ~r/(?i)(FROM\s+("[^"]+"|(?:[^\s\\(]|\\.)(?:[^\s\\]|\\.)*))(?:\s+(?:AS\s+)?(?!(?:#{Enum.join(@not_an_alias, "|")})\b)(\w+))?/u
+  @from_alias_pattern ~r/(?i)(FROM\s+("[^"]+"|(?:[^\s\\(]|\\.)(?:[^\s\\]|\\.)*))(?:\s+(?:AS\s+)?(?!(?:#{Enum.join(@not_an_alias, "|")})\b)("[^"]+"|\w+))?/u
 
   @doc """
   The text without the qualifiers of its table (and of the joined one), the
@@ -89,7 +89,7 @@ defmodule InfluxElixir.Client.Local.SQLQualifier do
 
         # Once the table has an alias the engine knows it by that name alone
         # (`xqa.v` is an unknown relation after `FROM xqa AS t`).
-        alias_text = SQLMask.cut(sql, alias_name)
+        alias_text = sql |> SQLMask.cut(alias_name) |> SQLLiteral.unquoted()
         {text, qualified, zones} = drop_qualifiers(without_alias, [alias_text | joined_names])
         {text, alias_text, qualified, zones}
 
@@ -135,7 +135,7 @@ defmodule InfluxElixir.Client.Local.SQLQualifier do
     # name the double does not match.
     pattern =
       case Regex.compile(
-             ~s{'(?:[^']|'')*'|(?:#{quoted})\\.(?=[\\w"])|"[^"]*"|(?<![\\w."])(?:#{names})\\.(?=\\w)},
+             ~s{'(?:[^']|'')*'|(?:#{quoted})\\.(?=[\\w"])|"(?:[^"]|"")*"|(?<![\\w."])(?:#{names})\\.(?=[\\w"])},
              "u"
            ) do
         {:ok, pattern} -> pattern
@@ -198,14 +198,14 @@ defmodule InfluxElixir.Client.Local.SQLQualifier do
   defp clause(_other), do: :other
 
   # The parentheses open at `at`.
-  @spec depth(binary(), non_neg_integer()) :: integer()
+  @spec depth(binary(), non_neg_integer()) :: non_neg_integer()
   defp depth(masked, at) do
     masked
     |> binary_part(0, at)
     |> :binary.bin_to_list()
     |> Enum.reduce(0, fn
       ?(, depth -> depth + 1
-      ?), depth -> depth - 1
+      ?), depth -> max(depth - 1, 0)
       _byte, depth -> depth
     end)
   end

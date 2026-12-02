@@ -32,6 +32,7 @@ defmodule InfluxElixir.Client.Local.SQLExecutor do
   # Pure over the points it is given: no ETS, no connection state.
 
   alias InfluxElixir.Client.Local.{
+    LineProtocolNumber,
     LineProtocolParser,
     SQLAggregate,
     SQLBatch,
@@ -76,8 +77,6 @@ defmodule InfluxElixir.Client.Local.SQLExecutor do
   `iox::column_type::field::<type>` the store registered, or `nil`.
   """
   @type kinds :: (binary(), binary() -> binary() | nil)
-
-  @uinteger_kind "iox::column_type::field::uinteger"
 
   # CTEs run first, in order, each over the store or an earlier CTE; their
   # rows become the points the next query reads (a CTE shadows a measurement
@@ -524,7 +523,7 @@ defmodule InfluxElixir.Client.Local.SQLExecutor do
           (binary() -> boolean())
   defp unsigned_columns(query, sources, kinds) do
     kind = column_kind(query, sources, kinds)
-    fn column -> kind.(column) == @uinteger_kind end
+    fn column -> LineProtocolNumber.uinteger_kind?(kind.(column)) end
   end
 
   # A `WHERE` whose top-level comparisons leave a numeric column no value

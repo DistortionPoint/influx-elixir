@@ -31,7 +31,8 @@ defmodule InfluxElixir.Client.Local.SQLIdentifiers do
   @keywords ~w(select distinct on from where and or not in is null between like ilike
                group by order asc desc nulls first last limit offset as with cross join
                interval true false cast having union except intersect minus left right inner
-               full natural outer using window qualify fetch all)
+               full natural outer using window qualify fetch all case when then else end
+               escape over filter within rollup cube grouping values into similar)
 
   # The one definition of a number token: a hexadecimal value (`0x` in lower case, digits
   # optional) or decimal digits with an optional fraction and exponent (`1e` is `1` and the

@@ -243,8 +243,7 @@ defmodule InfluxElixir.Client.Local.SQLSimplify do
 
   # The `WHERE` as written, with the predicates the query now has.
   @spec bound(SQLParser.parsed_query()) :: {:ok, SQLWhere.tree()} | :error
-  defp bound(%{where_tree: nil}), do: :error
-  defp bound(%{where_tree: tree, where: where}), do: bind_leaves(tree, leaves(where))
+  defp bound(%{where_tree: tree, where: where}), do: SQLWhere.bind_leaves(tree, where)
 
   # What is left once the rules have run over the tree: the rows' reading of a NULL conjunct,
   # or the optimizer's reading of the equalities.
@@ -259,43 +258,6 @@ defmodule InfluxElixir.Client.Local.SQLSimplify do
   # ---------------------------------------------------------------------------
   # The tree
   # ---------------------------------------------------------------------------
-
-  # The predicates of a conjunction list, in the order they were written.
-  @spec leaves([SQLParser.where_node()]) :: [SQLPredicate.clause()]
-  defp leaves(nodes) do
-    Enum.flat_map(nodes, fn
-      {:or, branches} -> Enum.flat_map(branches, &leaves/1)
-      {:not, conjunction} -> leaves(conjunction)
-      clause -> [clause]
-    end)
-  end
-
-  # The tree with the predicates the query now has (bound, typed): the
-  # same ones in the same order, or no tree when they are not.
-  @spec bind_leaves(SQLWhere.tree(), [SQLPredicate.clause()]) :: {:ok, SQLWhere.tree()} | :error
-  defp bind_leaves(tree, leaves) do
-    {bound, rest} = put_leaves(tree, leaves)
-    if rest == [], do: {:ok, bound}, else: :error
-  catch
-    :mismatch -> :error
-  end
-
-  @spec put_leaves(SQLWhere.tree(), [SQLPredicate.clause()]) ::
-          {SQLWhere.tree(), [SQLPredicate.clause()]}
-  defp put_leaves({:leaf, _clause}, [leaf | rest]), do: {{:leaf, leaf}, rest}
-  defp put_leaves({:leaf, _clause}, []), do: throw(:mismatch)
-  defp put_leaves({:const, _value} = const, leaves), do: {const, leaves}
-
-  defp put_leaves({:not, inner}, leaves) do
-    {inner, rest} = put_leaves(inner, leaves)
-    {{:not, inner}, rest}
-  end
-
-  defp put_leaves({op, left, right}, leaves) when op in [:and, :or] do
-    {left, rest} = put_leaves(left, leaves)
-    {right, rest} = put_leaves(right, rest)
-    {{op, left, right}, rest}
-  end
 
   @spec flatten(tree()) :: [SQLParser.where_node()]
   defp flatten({:and, left, right}), do: flatten(left) ++ flatten(right)

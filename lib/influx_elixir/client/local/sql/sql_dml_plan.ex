@@ -8,9 +8,14 @@ defmodule InfluxElixir.Client.Local.SQLDmlPlan do
   # 'simplify_expressions' failed`: a constant it cannot fold) is not an error of the statement,
   # which it refuses before it optimizes, so that error is let by here.
 
-  alias InfluxElixir.Client.Local.{SQLDmlName, SQLParser, SQLPlan, SQLSyntax, SQLTyping}
-
-  @uinteger_kind "iox::column_type::field::uinteger"
+  alias InfluxElixir.Client.Local.{
+    LineProtocolNumber,
+    SQLDmlName,
+    SQLParser,
+    SQLPlan,
+    SQLSyntax,
+    SQLTyping
+  }
 
   @doc """
   `:ok` when the operand `text` plans as a select item over `measurement` (over nothing when it
@@ -27,7 +32,7 @@ defmodule InfluxElixir.Client.Local.SQLDmlPlan do
     sql = "SELECT " <> text <> from(measurement)
 
     unsigned? = fn column ->
-      measurement != nil and kinds.(measurement, column) == @uinteger_kind
+      measurement != nil and LineProtocolNumber.uinteger_kind?(kinds.(measurement, column))
     end
 
     with {:ok, query} <- SQLSyntax.credited(fn -> SQLParser.parse_select(sql) end),

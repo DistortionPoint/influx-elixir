@@ -16,7 +16,7 @@ defmodule InfluxElixir.Client.Local.SQLTyping do
   # unsigned column through unchanged, which the executor tags in the CTE's
   # rows so the next query reads them as `UInt64` too.
 
-  alias InfluxElixir.Client.Local.{SQLError, SQLExpr, SQLParser, SQLSelect}
+  alias InfluxElixir.Client.Local.{SQLError, SQLExpr, SQLParser, SQLSelect, SQLWhere}
 
   @typedoc "Says whether a column is `UInt64`."
   @type unsigned :: (binary() -> boolean())
@@ -24,13 +24,16 @@ defmodule InfluxElixir.Client.Local.SQLTyping do
   @doc "The query with each read of an unsigned column in an expression retyped."
   @spec retype(SQLParser.parsed_query(), unsigned()) :: SQLParser.parsed_query()
   def retype(%{} = query, unsigned?) when is_function(unsigned?, 1) do
+    where = nodes(query.where, unsigned?)
+
     %{
       query
       | projection_columns: projection(query.projection_columns, unsigned?),
         select_columns: select_columns(query.select_columns, unsigned?),
         having: having(query.having, unsigned?),
         group_by_columns: groups(query.group_by_columns, unsigned?),
-        where: nodes(query.where, unsigned?),
+        where: where,
+        where_tree: SQLWhere.sync_tree(query.where_tree, where),
         order_by: order_by(query.order_by, unsigned?)
     }
   end
@@ -80,8 +83,16 @@ defmodule InfluxElixir.Client.Local.SQLTyping do
 
   defp having(nil, _unsigned?), do: nil
 
-  defp having(%{nodes: nodes, aggs: aggs} = having, unsigned?),
-    do: %{having | nodes: nodes(nodes, unsigned?), aggs: retype_aggs(aggs, unsigned?)}
+  defp having(%{nodes: nodes, tree: tree, aggs: aggs} = having, unsigned?) do
+    nodes = nodes(nodes, unsigned?)
+
+    %{
+      having
+      | nodes: nodes,
+        tree: SQLWhere.sync_tree(tree, nodes),
+        aggs: retype_aggs(aggs, unsigned?)
+    }
+  end
 
   @spec nodes([SQLParser.where_node()], unsigned()) :: [SQLParser.where_node()]
   defp nodes(nodes, unsigned?), do: Enum.map(nodes, &node(&1, unsigned?))

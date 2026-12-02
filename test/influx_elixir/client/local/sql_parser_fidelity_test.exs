@@ -728,5 +728,95 @@ defmodule InfluxElixir.Client.Local.SQLParserFidelityTest do
 
       assert cast_kw_err == "Client.Local: a cast to the type order"
     end
+
+    test "preserves quoted structural keywords, quoted CTE names, quoted table aliases, and synced filter trees" do
+      {:ok, conn} = Local.start(databases: ["iq_db"])
+      on_exit(fn -> Local.stop(conn) end)
+
+      assert {:ok, :written} =
+               Local.write(
+                 conn,
+                 ~S(m,host=a case=1i,when=2i,then=3i,else=4i,end=5i,over=6i,order=7i,u=10u,b=true,a\ b=8i 1000),
+                 database: "iq_db",
+                 precision: :nanosecond
+               )
+
+      assert {:ok,
+              [
+                %{
+                  "end" => 2,
+                  "when" => 3,
+                  "over" => 4,
+                  "res" => 3,
+                  "ab" => 8,
+                  "ord" => 7
+                }
+              ]} =
+               Local.query_sql(
+                 conn,
+                 ~S[SELECT "case" + 1 "end", CASE "when" WHEN 2 THEN "then" ELSE "end" END "when", "over" - 2 AS "over", "else" - "case" AS res, t."a b" AS ab, "t"."order" AS ord FROM m AS "t" WHERE "t"."case" = 1],
+                 database: "iq_db"
+               )
+
+      assert {:ok, [%{"v" => 8, "w" => 7}]} =
+               Local.query_sql(
+                 conn,
+                 ~S[WITH "my cte" AS (SELECT "a b" AS v FROM m), "select" AS (SELECT "order" AS w FROM m) SELECT "L".v, "R Id".w FROM "my cte" AS "L" CROSS JOIN "select" AS "R Id"],
+                 database: "iq_db"
+               )
+
+      assert {:error, %{status: 400, body: bound_pred_err}} =
+               Local.query_sql(
+                 conn,
+                 "SELECT * FROM m WHERE coalesce($p, NULL)",
+                 database: "iq_db",
+                 params: %{"p" => "hello"}
+               )
+
+      assert bound_pred_err ==
+               ~S[Error during planning: Cannot create filter with non-boolean predicate 'coalesce(Utf8("hello"), NULL)' returning Utf8]
+
+      assert {:error, %{status: 400, body: bound_and_err}} =
+               Local.query_sql(
+                 conn,
+                 "SELECT * FROM m WHERE coalesce($p, NULL) AND b",
+                 database: "iq_db",
+                 params: %{"p" => "hello"}
+               )
+
+      assert bound_and_err ==
+               "type_coercion\ncaused by\nError during planning: Cannot infer common argument type for logical boolean operation Utf8 AND Boolean"
+
+      assert {:error, %{status: 400, body: double_neg_pred_err}} =
+               Local.query_sql(
+                 conn,
+                 "SELECT * FROM m WHERE -(-u)",
+                 database: "iq_db"
+               )
+
+      assert double_neg_pred_err ==
+               "Error during planning: Cannot create filter with non-boolean predicate 'm.u' returning UInt64"
+
+      assert {:error, %{status: 400, body: having_uint_err}} =
+               Local.query_sql(
+                 conn,
+                 "SELECT count(*) FROM m GROUP BY u HAVING u + u",
+                 database: "iq_db"
+               )
+
+      assert having_uint_err ==
+               "Error during planning: Cannot create filter with non-boolean predicate 'm.u + m.u' returning UInt64"
+
+      assert {:error, %{status: 400, body: having_param_err}} =
+               Local.query_sql(
+                 conn,
+                 "SELECT count(*) FROM m GROUP BY u HAVING coalesce($p, NULL)",
+                 database: "iq_db",
+                 params: %{"p" => "hello"}
+               )
+
+      assert having_param_err ==
+               ~S[Error during planning: Cannot create filter with non-boolean predicate 'coalesce(Utf8("hello"), NULL)' returning Utf8]
+    end
   end
 end

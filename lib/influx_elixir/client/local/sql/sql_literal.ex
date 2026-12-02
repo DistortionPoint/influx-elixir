@@ -67,12 +67,28 @@ defmodule InfluxElixir.Client.Local.SQLLiteral do
   @doc "The name a `\"...\"` identifier holds, a doubled quote one quote."
   @spec identifier_name(binary()) :: binary()
   def identifier_name(text) do
-    text |> binary_part(1, byte_size(text) - 2) |> String.replace("\"\"", "\"")
+    text |> binary_part(1, byte_size(text) - 2) |> unescape_identifier()
   end
+
+  @doc ~S(`"a""b"`'s body is the name `a"b`.)
+  @spec unescape_identifier(binary()) :: binary()
+  def unescape_identifier(body), do: String.replace(body, ~s(""), ~s("))
 
   @doc "The name a text holds: a `\"...\"` identifier unwrapped, any other text as it is."
   @spec unquoted(binary()) :: binary()
   def unquoted(text), do: if(identifier?(text), do: identifier_name(text), else: text)
+
+  @doc """
+  Splits a comma-separated list of column tokens into their unquoted column names, or
+  returns `nil` when the list is empty or any item is not a `column_token?/1`.
+  """
+  @spec plain_columns(binary()) :: [binary()] | nil
+  def plain_columns(columns) do
+    items = columns |> SQLMask.split_commas() |> Enum.map(&String.trim/1)
+
+    if items != [""] and Enum.all?(items, &column_token?/1),
+      do: Enum.map(items, &unquoted/1)
+  end
 
   @doc """
   How the engine words a column name in an error: bare when it is a lower

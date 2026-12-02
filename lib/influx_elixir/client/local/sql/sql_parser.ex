@@ -228,9 +228,10 @@ defmodule InfluxElixir.Client.Local.SQLParser do
   @spec take_ctes(binary(), [{binary(), binary()}], binary()) ::
           {:ok, [{binary(), binary()}], binary()} | {:error, term()}
   defp take_ctes(str, acc, sql) do
-    with [_full, name, after_open] <- Regex.run(~r/^\s*(\w+)\s+AS\s*\((.*)$/isu, str),
+    with [_full, name, after_open] <-
+           Regex.run(~r/^\s*(\w+|"(?:[^"]|"")*")\s+AS\s*\((.*)$/isu, str),
          {:ok, body, after_close} <- SQLMask.balanced(after_open) do
-      cte = {name, String.trim(body)}
+      cte = {SQLLiteral.unquoted(name), String.trim(body)}
 
       case Regex.run(~r/^\s*,(.*)$/su, after_close) do
         [_full, more] -> take_ctes(more, [cte | acc], sql)
@@ -405,7 +406,7 @@ defmodule InfluxElixir.Client.Local.SQLParser do
     end
   end
 
-  defp table_reference(quoted, _bare), do: {String.replace(quoted, ~s(""), ~s(")), nil}
+  defp table_reference(quoted, _bare), do: {SQLLiteral.unescape_identifier(quoted), nil}
 
   @spec dispatch_select(split(), binary(), binary() | nil) ::
           {:ok, parsed_query()} | {:error, term()}
@@ -438,7 +439,7 @@ defmodule InfluxElixir.Client.Local.SQLParser do
   @spec parse_distinct_having(split(), binary(), binary() | nil) ::
           {:ok, parsed_query()} | {:error, term()}
   defp parse_distinct_having(%{columns: columns, rest: rest} = split, sql, qualifier) do
-    plain = plain_distinct_columns(columns)
+    plain = SQLLiteral.plain_columns(columns)
 
     cond do
       columns == "" ->
@@ -588,20 +589,12 @@ defmodule InfluxElixir.Client.Local.SQLParser do
       columns == "" ->
         build_distinct_query([], table, rest, qualifier)
 
-      names = plain_distinct_columns(columns) ->
+      names = SQLLiteral.plain_columns(columns) ->
         build_distinct_query(names, table, rest, qualifier)
 
       true ->
         {:error, SQLError.refusal("unsupported DISTINCT query: #{sql}")}
     end
-  end
-
-  @spec plain_distinct_columns(binary()) :: [binary()] | nil
-  defp plain_distinct_columns(columns) do
-    items = columns |> SQLMask.split_commas() |> Enum.map(&String.trim/1)
-
-    if items != [""] and Enum.all?(items, &SQLLiteral.column_token?/1),
-      do: Enum.map(items, &SQLLiteral.unquoted/1)
   end
 
   # DataFusion: "For SELECT DISTINCT, ORDER BY expressions <table>.<column>

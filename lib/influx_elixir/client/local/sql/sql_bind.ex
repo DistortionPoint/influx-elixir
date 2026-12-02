@@ -100,6 +100,7 @@ defmodule InfluxElixir.Client.Local.SQLBind do
            %{
              query
              | where: where,
+               where_tree: SQLWhere.sync_tree(query.where_tree, where),
                having: having,
                group_by_columns: bind_group_by(query.group_by_columns, params),
                projection_columns: bind_projection(query.projection_columns, params),
@@ -364,9 +365,16 @@ defmodule InfluxElixir.Client.Local.SQLBind do
           {:ok, SQLAggExpr.having_t() | nil} | {:error, map()}
   defp bind_having(nil, _params), do: {:ok, nil}
 
-  defp bind_having(%{nodes: nodes, aggs: aggs} = having, params) do
-    with {:ok, nodes} <- bind_where_nodes(nodes, params),
-         do: {:ok, %{having | nodes: nodes, aggs: bind_aggs(aggs, params)}}
+  defp bind_having(%{nodes: nodes, tree: tree, aggs: aggs} = having, params) do
+    with {:ok, nodes} <- bind_where_nodes(nodes, params) do
+      {:ok,
+       %{
+         having
+         | nodes: nodes,
+           tree: SQLWhere.sync_tree(tree, nodes),
+           aggs: bind_aggs(aggs, params)
+       }}
+    end
   end
 
   @spec bind_group_by([binary() | {:expr, SQLExpr.t()}] | nil, %{binary() => term()}) ::

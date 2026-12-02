@@ -53,18 +53,15 @@ defmodule InfluxElixir.Client.Local.SQLDistinctOn do
   def apply(query, nil), do: {:ok, query}
 
   def apply(query, on) do
-    columns = on |> SQLMask.split_commas() |> Enum.map(&String.trim/1)
-
     cond do
-      columns == [""] ->
+      String.trim(on) == "" ->
         {:error, SQLError.planning("No `ON` expressions provided")}
 
-      not Enum.all?(columns, &SQLLiteral.column_token?/1) ->
-        {:error, SQLError.refusal("DISTINCT ON takes column names only: (#{on})")}
+      columns = SQLLiteral.plain_columns(on) ->
+        {:ok, check_order(%{query | distinct_on: columns}, columns)}
 
       true ->
-        columns = Enum.map(columns, &SQLLiteral.unquoted/1)
-        {:ok, check_order(%{query | distinct_on: columns}, columns)}
+        {:error, SQLError.refusal("DISTINCT ON takes column names only: (#{on})")}
     end
   end
 

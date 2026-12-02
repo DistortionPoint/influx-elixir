@@ -199,6 +199,12 @@ defmodule InfluxElixir.Client.Local.LineProtocolNumber do
     end
   end
 
+  @uinteger_kind "iox::column_type::field::uinteger"
+
+  @doc "Whether `kind` is the store's registered kind for an unsigned integer (`UInt64`) field."
+  @spec uinteger_kind?(binary() | nil) :: boolean()
+  def uinteger_kind?(kind), do: kind == @uinteger_kind
+
   @doc """
   The engine's name for a column kind: `iox::column_type::tag` or
   `iox::column_type::field::<integer | uinteger | float | string | boolean>`.
@@ -206,7 +212,7 @@ defmodule InfluxElixir.Client.Local.LineProtocolNumber do
   @spec column_type(:tag | :field, term()) :: binary()
   def column_type(:tag, _value), do: "iox::column_type::tag"
 
-  def column_type(:field, {:uint, _n}), do: "iox::column_type::field::uinteger"
+  def column_type(:field, {:uint, _n}), do: @uinteger_kind
   def column_type(:field, value) when is_integer(value), do: "iox::column_type::field::integer"
   def column_type(:field, value) when is_float(value), do: "iox::column_type::field::float"
   def column_type(:field, value) when is_binary(value), do: "iox::column_type::field::string"
@@ -214,6 +220,6 @@ defmodule InfluxElixir.Client.Local.LineProtocolNumber do
 
   @doc "InfluxDB 2's name for a field type (`integer`, `unsigned`, `float`, `string`, `boolean`)."
   @spec v2_field_type(binary()) :: binary()
-  def v2_field_type("iox::column_type::field::uinteger"), do: "unsigned"
+  def v2_field_type(@uinteger_kind), do: "unsigned"
   def v2_field_type("iox::column_type::field::" <> type), do: type
 end

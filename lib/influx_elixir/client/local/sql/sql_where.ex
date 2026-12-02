@@ -366,6 +366,56 @@ defmodule InfluxElixir.Client.Local.SQLWhere do
   def truthy_columns(_leaf), do: []
 
   @doc """
+  Replaces the `{:leaf, clause}` nodes of `tree` with the predicates of `nodes`, in the order
+  they were written, or `:error` when `tree` is `nil` or the leaf counts do not match.
+  """
+  @spec bind_leaves(tree() | nil, [node_t()]) :: {:ok, tree()} | :error
+  def bind_leaves(nil, _nodes), do: :error
+
+  def bind_leaves(tree, nodes) do
+    {bound, rest} = put_leaves(tree, leaves(nodes))
+    if rest == [], do: {:ok, bound}, else: :error
+  catch
+    :mismatch -> :error
+  end
+
+  @doc """
+  Updates the leaf predicates of `tree` to match `nodes`, or returns `tree` unchanged.
+  """
+  @spec sync_tree(tree() | nil, [node_t()]) :: tree() | nil
+  def sync_tree(tree, nodes) do
+    case bind_leaves(tree, nodes) do
+      {:ok, bound} -> bound
+      :error -> tree
+    end
+  end
+
+  @spec leaves([node_t()]) :: [clause()]
+  defp leaves(nodes) do
+    Enum.flat_map(nodes, fn
+      {:or, branches} -> Enum.flat_map(branches, &leaves/1)
+      {:not, conjunction} -> leaves(conjunction)
+      clause -> [clause]
+    end)
+  end
+
+  @spec put_leaves(tree(), [clause()]) :: {tree(), [clause()]}
+  defp put_leaves({:leaf, _clause}, [leaf | rest]), do: {{:leaf, leaf}, rest}
+  defp put_leaves({:leaf, _clause}, []), do: throw(:mismatch)
+  defp put_leaves({:const, _value} = const, leaves), do: {const, leaves}
+
+  defp put_leaves({:not, inner}, leaves) do
+    {inner, rest} = put_leaves(inner, leaves)
+    {{:not, inner}, rest}
+  end
+
+  defp put_leaves({op, left, right}, leaves) when op in [:and, :or] do
+    {left, rest} = put_leaves(left, leaves)
+    {right, rest} = put_leaves(right, rest)
+    {{op, left, right}, rest}
+  end
+
+  @doc """
   The arithmetic expressions a node holds, in the order written: the operands
   of a predicate that are expressions, and those of every predicate inside an
   `OR` or a `NOT`.

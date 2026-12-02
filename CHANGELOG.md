@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **`Client.Local.SQLIdentifiers` unwrapped double-quoted structural keywords (`"case"`, `"when"`, `"then"`, `"else"`, `"end"`, `"escape"`, `"over"`, `"filter"`, `"within"`, `"rollup"`, `"cube"`, `"grouping"`, `"values"`, `"into"`, and `"similar"`), `Client.Local.SQLParser.take_ctes/3` rejected double-quoted CTE names (`WITH "my cte" AS (...), "select" AS (...)`), `Client.Local.SQLQualifier` rejected double-quoted table aliases in `FROM` and `CROSS JOIN` (`FROM m AS "a b"`, `CROSS JOIN r AS "R Id"`), failed to strip bare table or alias qualifiers before double-quoted column names (`SELECT t."a b", m."order" FROM m AS t`), and allowed parenthesis depth to go negative in `SQLQualifier.depth/2`, and `Client.Local.SQLBind` and `Client.Local.SQLTyping` did not synchronize `query.where_tree` or `having.tree` when binding parameters or retyping unsigned and double-negated columns.**
+  `SQLIdentifiers.@keywords` now includes `case`, `when`, `then`, `else`, `end`, `escape`, `over`, `filter`, `within`, `rollup`, `cube`, `grouping`, `values`, `into`, and `similar` so double-quoted columns and aliases with those names keep their quotes through `SQLIdentifiers.normalize/1`, `SQLParser.take_ctes/3` matches double-quoted CTE names and unquotes them via `SQLLiteral.unquoted/1`, `SQLQualifier` accepts double-quoted table aliases in `@cross_join_pattern` and `@from_alias_pattern`, matches doubled quotes `"(?:[^"]|"")*"` and bare qualifiers before double-quoted columns `(?=[\\w"])` in `drop_qualifiers/2`, and clamps `depth - 1` at `0` in `depth/2`, and `SQLBind.bind_partial/2` and `SQLTyping.retype/2` now synchronize `query.where_tree` and `having.tree` via `SQLWhere.sync_tree/2` so planner checks on filter trees see bound parameter values (`WHERE coalesce($p, NULL)`, `WHERE coalesce($p, NULL) AND b`, `HAVING coalesce($p, NULL)`) and retyped unsigned/double-negated expressions (`WHERE -(-u)`, `HAVING u + u`).
+
+### Changed
+- **Consolidated duplicate helpers across `Client.Local` (`FluxQuery`, `LineProtocolNumber`, `SQLBind`, `SQLDistinctOn`, `SQLDmlPlan`, `SQLExecutor`, `SQLLiteral`, `SQLParser`, `SQLSimplify`, `SQLTyping`, and `SQLWhere`).**
+  Added `LineProtocolNumber.uinteger_kind?/1` for reuse across `FluxQuery`, `SQLDmlPlan`, and `SQLExecutor` (removing `@unsigned` and `@uinteger_kind`), added `SQLLiteral.unescape_identifier/1` and `SQLLiteral.plain_columns/1` for reuse across `SQLDistinctOn`, `SQLLiteral`, and `SQLParser` (removing `SQLParser.plain_distinct_columns/1`), and moved `bind_leaves/2`, `sync_tree/2`, `leaves/1`, and `put_leaves/2` to `SQLWhere` for reuse across `SQLBind`, `SQLSimplify`, and `SQLTyping`.
+
 ## [0.1.76] - 2026-12-01
 
 ### Fixed
