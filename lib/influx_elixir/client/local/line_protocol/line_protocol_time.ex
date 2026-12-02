@@ -64,15 +64,19 @@ defmodule InfluxElixir.Client.Local.LineProtocolTime do
   # engine: |ts| below 5e9 is seconds, below 5e12 milliseconds, below 5e15
   # microseconds, otherwise nanoseconds.
   @spec to_nanoseconds(integer(), precision()) :: integer()
-  defp to_nanoseconds(ts, :auto) when abs(ts) < 5_000_000_000, do: to_nanoseconds(ts, :second)
-
-  defp to_nanoseconds(ts, :auto) when abs(ts) < 5_000_000_000_000,
-    do: to_nanoseconds(ts, :millisecond)
-
-  defp to_nanoseconds(ts, :auto) when abs(ts) < 5_000_000_000_000_000,
-    do: to_nanoseconds(ts, :microsecond)
-
+  defp to_nanoseconds(ts, :auto), do: to_nanoseconds(ts, infer_precision(ts))
   defp to_nanoseconds(ts, precision), do: ts * precision_ns(precision)
+
+  @doc """
+  The precision InfluxDB 3's `:auto` infers from a timestamp's magnitude:
+  `:second` below `5e9`, `:millisecond` below `5e12`, `:microsecond` below `5e15`,
+  and `:nanosecond` otherwise.
+  """
+  @spec infer_precision(integer()) :: precision()
+  def infer_precision(ts) when abs(ts) < 5_000_000_000, do: :second
+  def infer_precision(ts) when abs(ts) < 5_000_000_000_000, do: :millisecond
+  def infer_precision(ts) when abs(ts) < 5_000_000_000_000_000, do: :microsecond
+  def infer_precision(_ts), do: :nanosecond
 
   @doc "The nanoseconds in one unit of `precision` (`1` for `:nanosecond` or `:auto`)."
   @spec precision_ns(precision()) :: pos_integer()

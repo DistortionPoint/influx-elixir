@@ -275,7 +275,7 @@ defmodule InfluxElixir.Query.ResponseParser do
   end
 
   @spec cast(binary() | nil, binary(), binary()) :: term()
-  defp cast("double", _key, value), do: parse_number(parse_float(value), value)
+  defp cast("double", _key, value), do: parse_number(Options.safe_float_parse(value), value)
 
   defp cast(type, _key, value) when type in ["long", "unsignedLong"],
     do: parse_number(Integer.parse(value), value)
@@ -292,13 +292,6 @@ defmodule InfluxElixir.Query.ResponseParser do
   end
 
   defp cast(_type, key, value), do: coerce_value(key, value)
-
-  @spec parse_float(binary()) :: {float(), binary()} | :error
-  defp parse_float(value) do
-    Float.parse(value)
-  rescue
-    ArgumentError -> :error
-  end
 
   @spec parse_number({number(), binary()} | :error, binary()) :: number() | binary()
   defp parse_number({number, ""}, _raw), do: number

@@ -225,13 +225,15 @@ defmodule InfluxElixir.Client.Local.SQLTable do
   end
 
   @doc """
-  Resolves a bare (unquoted) table reference as written, folded to lower case as the engine
-  folds it. The tables of the engine's own other than three of `information_schema` are not
-  modelled: they resolve to a refusal by name.
+  Resolves a table reference (bare or split into parts) as the engine reads it. The tables of
+  the engine's own other than three of `information_schema` are not modelled: they resolve to
+  a refusal by name.
   """
-  @spec resolve(binary()) :: resolved()
-  def resolve(text) do
-    case text |> String.split(".") |> locate() do
+  @spec resolve(binary() | [binary()]) :: resolved()
+  def resolve(text) when is_binary(text), do: text |> String.split(".") |> resolve()
+
+  def resolve(parts) when is_list(parts) do
+    case locate(parts) do
       {:iox, name} ->
         {:ok, %{measurement: name, qualifiers: tails("iox", name)}}
 

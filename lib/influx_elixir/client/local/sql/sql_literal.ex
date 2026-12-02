@@ -16,6 +16,7 @@ defmodule InfluxElixir.Client.Local.SQLLiteral do
   # that is left holds a name that needs its quotes.
 
   alias InfluxElixir.Client.Local.SQLMask
+  alias InfluxElixir.Client.Options
 
   import InfluxElixir.Client.Local.SQLLimits, only: [is_int64: 1, is_uint64: 1]
 
@@ -223,11 +224,7 @@ defmodule InfluxElixir.Client.Local.SQLLiteral do
 
   @doc "`Float.parse/1` that returns `:error` instead of raising on overflow."
   @spec safe_float_parse(binary()) :: {float(), binary()} | :error
-  def safe_float_parse(text) do
-    Float.parse(text)
-  rescue
-    ArgumentError -> :error
-  end
+  defdelegate safe_float_parse(text), to: Options
 
   @doc "Whether the text is an integer literal."
   @spec integer?(binary()) :: boolean()

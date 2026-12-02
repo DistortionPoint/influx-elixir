@@ -87,7 +87,7 @@ defmodule InfluxElixir.Write.LineProtocol do
   value* is fine — it is quoted, and both versions store it.
   """
 
-  alias InfluxElixir.Client.Local.SQLLimits
+  alias InfluxElixir.Client.Local.{LineProtocolTime, SQLLimits}
   alias InfluxElixir.Client.Options
   alias InfluxElixir.Write.Point
 
@@ -248,9 +248,9 @@ defmodule InfluxElixir.Write.LineProtocol do
   @spec timestamp_divisor(atom() | binary()) :: pos_integer() | :auto
   defp timestamp_divisor(precision) do
     case to_string(precision) do
-      unit when unit in ~w(second s) -> 1_000_000_000
-      unit when unit in ~w(millisecond ms) -> 1_000_000
-      unit when unit in ~w(microsecond us u) -> 1_000
+      unit when unit in ~w(second s) -> LineProtocolTime.precision_ns(:second)
+      unit when unit in ~w(millisecond ms) -> LineProtocolTime.precision_ns(:millisecond)
+      unit when unit in ~w(microsecond us u) -> LineProtocolTime.precision_ns(:microsecond)
       "auto" -> :auto
       _nanosecond_or_unknown -> 1
     end
@@ -363,14 +363,17 @@ defmodule InfluxElixir.Write.LineProtocol do
   # within 58 days of 1970; one of whole seconds is written in seconds, which `auto` reads
   # back, and any other is refused.
   defp encode_timestamp(%DateTime{} = dt, :auto) do
-    case DateTime.to_unix(dt, :nanosecond) do
-      ns when abs(ns) >= 5_000_000_000_000_000 ->
+    ns = DateTime.to_unix(dt, :nanosecond)
+    second_ns = LineProtocolTime.precision_ns(:second)
+
+    cond do
+      LineProtocolTime.infer_precision(ns) == :nanosecond ->
         {:ok, [?\s, Integer.to_string(ns)]}
 
-      ns when rem(ns, 1_000_000_000) == 0 ->
-        {:ok, [?\s, Integer.to_string(div(ns, 1_000_000_000))]}
+      rem(ns, second_ns) == 0 ->
+        {:ok, [?\s, Integer.to_string(div(ns, second_ns))]}
 
-      _ambiguous ->
+      true ->
         {:error, {:invalid_timestamp, dt}}
     end
   end

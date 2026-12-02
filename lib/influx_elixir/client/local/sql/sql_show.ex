@@ -22,11 +22,15 @@ defmodule InfluxElixir.Client.Local.SQLShow do
   # columns (the view is not listed in its own `columns`). Every other
   # `SHOW` is left to the rest of the double.
 
-  alias InfluxElixir.Client.Local.{SQLError, SQLTable}
+  alias InfluxElixir.Client.Local.{SQLError, SQLLiteral, SQLTable}
 
-  @show ~r/\A\s*SHOW\s+(?:(TABLES)|COLUMNS\s+(?:FROM|IN)\s+([\p{L}\p{N}_$.]+))\s*\z/iu
+  @part ~S/(?:[\p{L}\p{N}_$]+|"(?:[^"]|"")+")/
+  @part_regex ~r/[\p{L}\p{N}_$]+|"(?:[^"]|"")+"/u
+  @reference "(?:#{@part}(?:\\.#{@part})*)"
 
-  @describe ~r/\A\s*DESC(?:RIBE)?\s+((?:EXTENDED|FORMATTED)\s+)?([\p{L}\p{N}_$.]+)\s*\z/iu
+  @show ~r/\A\s*SHOW\s+(?:(TABLES)|COLUMNS\s+(?:FROM|IN)\s+(#{@reference}))\s*\z/iu
+
+  @describe ~r/\A\s*DESC(?:RIBE)?\s+((?:EXTENDED|FORMATTED)\s+)?(#{@reference})\s*\z/iu
   @modifiers ~w(extended formatted)
 
   @doc """
@@ -42,10 +46,10 @@ defmodule InfluxElixir.Client.Local.SQLShow do
           {:ok, "SELECT * FROM information_schema.tables", nil}
 
         {[_all, "", reference], _no_describe} ->
-          columns(String.downcase(reference), :show)
+          columns(parts(reference), :show)
 
         {nil, [_all, modifier, reference]} ->
-          described(modifier, String.downcase(reference))
+          described(modifier, reference)
 
         {nil, nil} ->
           :nomatch
@@ -55,28 +59,36 @@ defmodule InfluxElixir.Client.Local.SQLShow do
     end
   end
 
-  # `DESC EXTENDED t` and `DESC FORMATTED t` describe `t`. Without one of them, the words are
-  # not a table: the parser wants a name after the modifier.
+  # `DESC EXTENDED t` and `DESC FORMATTED t` describe `t`. Without one of them, an unquoted
+  # `extended` or `formatted` is not a table: the parser wants a name after the modifier.
   @spec described(binary(), binary()) ::
           {:ok, binary(), binary() | nil} | {:error, map()} | :nomatch
   defp described("", reference) do
-    if hd(String.split(reference, ".")) in @modifiers,
+    raw = raw_parts(reference)
+
+    if String.downcase(hd(raw), :ascii) in @modifiers,
       do: :nomatch,
-      else: columns(reference, :describe)
+      else: columns(Enum.map(raw, &normalize_part/1), :describe)
   end
 
-  defp described(_modifier, reference), do: columns(reference, :describe)
+  defp described(_modifier, reference), do: columns(parts(reference), :describe)
 
-  @spec columns(binary(), :show | :describe) ::
+  @spec raw_parts(binary()) :: [binary()]
+  defp raw_parts(reference), do: for([part] <- Regex.scan(@part_regex, reference), do: part)
+
+  @spec parts(binary()) :: [binary()]
+  defp parts(reference), do: reference |> raw_parts() |> Enum.map(&normalize_part/1)
+
+  @spec normalize_part(binary()) :: binary()
+  defp normalize_part("\"" <> _rest = quoted), do: SQLLiteral.identifier_name(quoted)
+  defp normalize_part(bare), do: String.downcase(bare, :ascii)
+
+  @spec columns([binary()], :show | :describe) ::
           {:ok, binary(), binary() | nil} | {:error, map()}
-  defp columns(reference, form) do
-    case String.split(reference, ".") do
-      [name] -> columns("iox", name, form)
-      [schema, name] -> columns(schema, name, form)
-      ["public", schema, name] -> columns(schema, name, form)
-      parts -> SQLTable.locate(parts)
-    end
-  end
+  defp columns([name], form), do: columns("iox", name, form)
+  defp columns([schema, name], form), do: columns(schema, name, form)
+  defp columns(["public", schema, name], form), do: columns(schema, name, form)
+  defp columns(parts, _form), do: SQLTable.locate(parts)
 
   @spec columns(binary(), binary(), :show | :describe) ::
           {:ok, binary(), binary() | nil} | {:error, map()}
@@ -97,7 +109,7 @@ defmodule InfluxElixir.Client.Local.SQLShow do
   defp columns(schema, name, form) do
     if SQLTable.modelled?(schema, name),
       do: {:ok, columns_sql(schema, name, form), nil},
-      else: SQLTable.resolve(schema <> "." <> name)
+      else: SQLTable.resolve([schema, name])
   end
 
   @spec columns_sql(binary(), binary(), :show | :describe) :: binary()
@@ -109,6 +121,7 @@ defmodule InfluxElixir.Client.Local.SQLShow do
       end
 
     "SELECT #{select} FROM information_schema.columns " <>
-      "WHERE table_schema = '#{schema}' AND table_name = '#{name}'"
+      "WHERE table_schema = #{SQLLiteral.quote_text(schema)} " <>
+      "AND table_name = #{SQLLiteral.quote_text(name)}"
   end
 end

@@ -97,6 +97,7 @@ defmodule InfluxElixir.Client.HTTP do
   alias InfluxElixir.Admin.TokenRequest
   alias InfluxElixir.Client.HTTP.{Buckets, Request}
   alias InfluxElixir.Client.{Options, QueryParams}
+  alias InfluxElixir.Connection
   alias InfluxElixir.Query.ResponseParser
 
   # ---------------------------------------------------------------------------
@@ -182,7 +183,7 @@ defmodule InfluxElixir.Client.HTTP do
   # to be declared on the connection rather than sniffed.
   @spec write_url(keyword(), binary(), atom() | binary()) :: binary()
   defp write_url(connection, database, precision) do
-    case api_version(connection) do
+    case Connection.api_version(connection) do
       :v2 ->
         org = conn_val(connection, :org, "")
 
@@ -202,7 +203,7 @@ defmodule InfluxElixir.Client.HTTP do
   # is written into the URL, so one that is not text is refused with the others.
   @spec write_flags(keyword(), keyword()) :: keyword()
   defp write_flags(connection, opts) do
-    if api_version(connection) == :v3 do
+    if Connection.api_version(connection) == :v3 do
       for key <- [:accept_partial, :no_sync],
           Keyword.has_key?(opts, key),
           do: {key, Keyword.fetch!(opts, key)}
@@ -213,18 +214,10 @@ defmodule InfluxElixir.Client.HTTP do
 
   @spec write_org(keyword()) :: keyword()
   defp write_org(connection) do
-    if api_version(connection) == :v2 do
+    if Connection.api_version(connection) == :v2 do
       [org: conn_val(connection, :org, "")]
     else
       []
-    end
-  end
-
-  @spec api_version(keyword()) :: :v2 | :v3
-  defp api_version(connection) do
-    case conn_val(connection, :api_version, :v3) do
-      :v2 -> :v2
-      _v3_or_nil -> :v3
     end
   end
 

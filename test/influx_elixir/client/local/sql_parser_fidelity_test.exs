@@ -817,6 +817,81 @@ defmodule InfluxElixir.Client.Local.SQLParserFidelityTest do
 
       assert having_param_err ==
                ~S[Error during planning: Cannot create filter with non-boolean predicate 'coalesce(Utf8("hello"), NULL)' returning Utf8]
+
+      assert {:ok,
+              [
+                %{
+                  "a" => "",
+                  "b" => "!",
+                  "c" => "hello and",
+                  "d" => "x is",
+                  "e" => "y in"
+                }
+              ]} =
+               Local.query_sql(
+                 conn,
+                 "SELECT '' a, '!' b, 'hello and' c, 'x is' d, 'y in' e FROM m",
+                 database: "iq_db"
+               )
+    end
+
+    test "supports double-quoted table names in SHOW COLUMNS and DESCRIBE" do
+      {:ok, conn} = Local.start(databases: ["iq_db"])
+      on_exit(fn -> Local.stop(conn) end)
+
+      assert {:ok, :written} =
+               Local.write(
+                 conn,
+                 ~S(Cpu,host=a v=1i 1000) <>
+                   "\n" <>
+                   ~S(extended v=2i 1000) <>
+                   "\n" <>
+                   ~S(a'b v=3i 1000),
+                 database: "iq_db",
+                 precision: :nanosecond
+               )
+
+      assert {:ok, cols} =
+               Local.query_sql(conn, ~S[SHOW COLUMNS FROM "Cpu"], database: "iq_db")
+
+      assert Enum.map(cols, & &1["column_name"]) == ["host", "time", "v"]
+
+      assert {:ok, ^cols} =
+               Local.query_sql(conn, ~S[SHOW COLUMNS FROM iox."Cpu"], database: "iq_db")
+
+      assert {:ok, ^cols} =
+               Local.query_sql(
+                 conn,
+                 ~S[SHOW COLUMNS FROM "public"."iox"."Cpu"],
+                 database: "iq_db"
+               )
+
+      assert {:ok, desc_cols} =
+               Local.query_sql(conn, ~S[DESCRIBE "Cpu"], database: "iq_db")
+
+      assert Enum.map(desc_cols, & &1["column_name"]) == ["host", "time", "v"]
+
+      assert {:ok, ext_cols} =
+               Local.query_sql(conn, ~S[DESC "extended"], database: "iq_db")
+
+      assert Enum.map(ext_cols, & &1["column_name"]) == ["time", "v"]
+
+      assert {:ok, quote_cols} =
+               Local.query_sql(conn, ~S[SHOW COLUMNS FROM "a'b"], database: "iq_db")
+
+      assert Enum.map(quote_cols, & &1["column_name"]) == ["time", "v"]
+
+      assert {:error,
+              %{status: 400, body: "Error during planning: table 'public.iox.cpu' not found"}} =
+               Local.query_sql(conn, "SHOW COLUMNS FROM Cpu", database: "iq_db")
+
+      assert {:error,
+              %{
+                status: 400,
+                body:
+                  ~S[SQL error: ParserError("Expected: identifier, found: . at Line: 1, Column: 14")]
+              }} =
+               Local.query_sql(conn, "DESC extended.Cpu", database: "iq_db")
     end
   end
 end

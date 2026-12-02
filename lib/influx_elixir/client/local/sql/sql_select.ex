@@ -255,18 +255,15 @@ defmodule InfluxElixir.Client.Local.SQLSelect do
   @spec alias_word?(binary()) :: boolean()
   defp alias_word?(word), do: String.upcase(word) not in (@continuations ++ @alias_stops)
 
-  # Whether the text ends an expression: its last word is not one that goes
-  # on, and it does not end with an operator.
+  # Whether the text ends an expression: its last word outside quotes is not
+  # one that goes on, and it does not end with an operator.
   @spec expression_end?(binary()) :: boolean()
   defp expression_end?(body) do
-    if String.valid?(body) do
-      last = body |> String.split(~r/[^\w"]+/u, trim: true) |> List.last()
-
-      not (is_nil(last) or
-             (Regex.match?(~r/\A\w+\z/u, last) and String.upcase(last) in @continuations))
-    else
-      false
-    end
+    String.valid?(body) and
+      case Regex.run(~r/(?<![\w"'])(\w+)\z/, SQLMask.mask(body)) do
+        [_full, last] -> String.upcase(last) not in @continuations
+        nil -> true
+      end
   end
 
   @doc "The output name (last element) of a parsed select column tuple."

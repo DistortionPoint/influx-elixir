@@ -329,6 +329,9 @@ defmodule InfluxElixir.Client.Local.SQLDdl do
   defp describe_name([{:number, _p, _u, _l, _c} = number | _rest]),
     do: expected("identifier", number)
 
+  defp describe_name([{:symbol, ".", _u, _l, _c} = dot | _rest]),
+    do: expected("identifier", dot)
+
   defp describe_name(tokens) do
     case name(tokens) do
       {:ok, [next | _rest]} -> unless is_end_of(next), do: expected("end of statement", next)

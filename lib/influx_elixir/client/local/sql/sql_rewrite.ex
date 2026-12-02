@@ -201,10 +201,11 @@ defmodule InfluxElixir.Client.Local.SQLRewrite do
   defp open_list?(significant) do
     {depth, from?} =
       Enum.reduce(significant, {0, false}, fn
-        {:symbol, "("}, {depth, from?} -> {depth + 1, from?}
-        {:symbol, ")"}, {depth, from?} -> {depth - 1, from?}
-        token, {0, _from?} = state -> if word_is?(token, "FROM"), do: {0, true}, else: state
-        _other, state -> state
+        token, {0, from?} ->
+          if word_is?(token, "FROM"), do: {0, true}, else: {next_depth(token, 0), from?}
+
+        token, {depth, from?} ->
+          {next_depth(token, depth), from?}
       end)
 
     depth == 0 and not from? and not word_is?(List.last(significant), "AS")
@@ -419,7 +420,7 @@ defmodule InfluxElixir.Client.Local.SQLRewrite do
     do: from_lists(rest, depth + 1, depths, [open | acc])
 
   defp from_lists([{:symbol, ")"} = close | rest], depth, depths, acc),
-    do: from_lists(rest, depth - 1, Enum.reject(depths, &(&1 >= depth)), [close | acc])
+    do: from_lists(rest, max(depth - 1, 0), Enum.reject(depths, &(&1 >= depth)), [close | acc])
 
   defp from_lists([{:symbol, ","} | rest], depth, [depth | _more] = depths, acc),
     do:

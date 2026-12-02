@@ -97,6 +97,15 @@ defmodule InfluxElixir.Client.Options do
   end
 
   @doc false
+  # `Float.parse/1` that returns `:error` instead of raising `ArgumentError` on overflow.
+  @spec safe_float_parse(binary()) :: {float(), binary()} | :error
+  def safe_float_parse(text) when is_binary(text) do
+    Float.parse(text)
+  rescue
+    ArgumentError -> :error
+  end
+
+  @doc false
   # The text that iodata stands for (a binary is itself); anything that is not iodata is
   # `:error`, for the caller to name.
   @spec iodata(term()) :: {:ok, binary()} | :error

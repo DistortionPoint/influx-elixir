@@ -5,6 +5,7 @@ defmodule InfluxElixir.Client.Local.LineProtocolNumber do
   # integers, and what follows the longest match left as trailing content; and
   # the engines' names for the columns a field value makes.
   alias InfluxElixir.Client.Local.SQLLimits
+  alias InfluxElixir.Client.Options
 
   require SQLLimits
 
@@ -148,12 +149,10 @@ defmodule InfluxElixir.Client.Local.LineProtocolNumber do
   @spec parse_float(binary()) :: {:ok, float()} | :error
   @doc false
   def parse_float(text) do
-    case Float.parse(text) do
+    case Options.safe_float_parse(text) do
       {float, ""} -> {:ok, float}
       _unread -> parse_float_normalised(text)
     end
-  rescue
-    ArgumentError -> :error
   end
 
   defp parse_float_normalised(text) do
@@ -169,7 +168,7 @@ defmodule InfluxElixir.Client.Local.LineProtocolNumber do
           if(whole == "", do: "0", else: whole) <>
           "." <> if(fraction == "", do: "0", else: fraction) <> exponent
 
-      case Float.parse(normal) do
+      case Options.safe_float_parse(normal) do
         {float, ""} -> {:ok, float}
         _unread -> :error
       end
