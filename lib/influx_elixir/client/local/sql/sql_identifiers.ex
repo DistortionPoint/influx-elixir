@@ -32,7 +32,7 @@ defmodule InfluxElixir.Client.Local.SQLIdentifiers do
                group by order asc desc nulls first last limit offset as with cross join
                interval true false cast having union except intersect minus left right inner
                full natural outer using window qualify fetch all case when then else end
-               escape over filter within rollup cube grouping values into similar)
+               escape over filter within rollup cube grouping values into similar exists)
 
   # The one definition of a number token: a hexadecimal value (`0x` in lower case, digits
   # optional) or decimal digits with an optional fraction and exponent (`1e` is `1` and the
@@ -281,9 +281,13 @@ defmodule InfluxElixir.Client.Local.SQLIdentifiers do
   def word_next?(<<byte, _rest::binary>>), do: word_byte?(byte)
   def word_next?(<<>>), do: false
 
+  @doc "Whether `word` (case-insensitively) is a structural SQL keyword."
+  @spec keyword?(binary()) :: boolean()
+  def keyword?(word), do: String.downcase(word, :ascii) in @keywords
+
   @spec quoted_identifier(binary()) :: iodata()
   defp quoted_identifier(name) do
-    if plain_word?(name) and String.downcase(name) not in @keywords,
+    if plain_word?(name) and not keyword?(name),
       do: name,
       else: [?", name, ?"]
   end

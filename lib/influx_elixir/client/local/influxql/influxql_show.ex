@@ -10,6 +10,7 @@ defmodule InfluxElixir.Client.Local.InfluxQLShow do
     InfluxQLShowParser,
     InfluxQLTokens,
     Retention,
+    SQLLimit,
     SQLLimits
   }
 
@@ -56,21 +57,14 @@ defmodule InfluxElixir.Client.Local.InfluxQLShow do
   def window_error(limit, offset) do
     cond do
       limit != nil and limit > SQLLimits.int64_max() ->
-        failed("eliminate_limit", "LIMIT must be >= 0", limit)
+        SQLLimit.negative_error_body(:limit, SQLLimits.wrap_int64(limit), true)
 
       offset > SQLLimits.int64_max() ->
-        rule = if limit != nil, do: "push_down_limit", else: "eliminate_limit"
-        failed(rule, "OFFSET must be >=0", offset)
+        SQLLimit.negative_error_body(:offset, SQLLimits.wrap_int64(offset), limit != nil)
 
       true ->
         nil
     end
-  end
-
-  @spec failed(binary(), binary(), non_neg_integer()) :: binary()
-  defp failed(rule, message, value) do
-    "Optimizer rule '#{rule}' failed\ncaused by\n" <>
-      "Error during planning: #{message}, '#{SQLLimits.wrap_int64(value)}' was provided"
   end
 
   @doc """

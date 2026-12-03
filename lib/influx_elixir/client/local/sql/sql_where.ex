@@ -124,22 +124,25 @@ defmodule InfluxElixir.Client.Local.SQLWhere do
 
   defp scan_where(<<q, rest::binary>>, state) when q in [?', ?"] do
     case SQLIdentifiers.take_quoted(rest, q) do
-      {:ok, body, after_quote} -> scan_where(after_quote, append(state, <<q>> <> body <> <<q>>))
-      :error -> {:error, SQLError.refusal("unterminated string literal in WHERE: #{rest}")}
+      {:ok, body, after_quote} ->
+        scan_where(after_quote, append(state, <<q>> <> body <> <<q>>, after_quote))
+
+      :error ->
+        {:error, SQLError.refusal("unterminated string literal in WHERE: #{rest}")}
     end
   end
 
   defp scan_where(<<"(", rest::binary>>, state) do
     if state.depth == 0 and String.trim(state.buf) == "" and grouping?(rest),
       do: scan_where(rest, emit(state, :lparen)),
-      else: scan_where(rest, %{append(state, "(") | depth: state.depth + 1})
+      else: scan_where(rest, %{append(state, "(", rest) | depth: state.depth + 1})
   end
 
   defp scan_where(<<")", rest::binary>>, %{depth: 0} = state),
     do: scan_where(rest, state |> flush_pred() |> emit(:rparen))
 
   defp scan_where(<<")", rest::binary>>, state),
-    do: scan_where(rest, %{append(state, ")") | depth: state.depth - 1})
+    do: scan_where(rest, %{append(state, ")", rest) | depth: state.depth - 1})
 
   defp scan_where(str, %{depth: 0} = state) do
     case {word_boundary?(state.buf), keyword_prefix(str)} do
@@ -148,12 +151,12 @@ defmodule InfluxElixir.Client.Local.SQLWhere do
 
       _not_a_keyword ->
         <<c::utf8, rest::binary>> = str
-        scan_where(rest, append(state, <<c::utf8>>))
+        scan_where(rest, append(state, <<c::utf8>>, rest))
     end
   end
 
   defp scan_where(<<c::utf8, rest::binary>>, state),
-    do: scan_where(rest, append(state, <<c::utf8>>))
+    do: scan_where(rest, append(state, <<c::utf8>>, rest))
 
   # The `AND`, `OR` or `NOT` (any case) the text starts with, as `{keyword, rest}`, when a
   # blank, a parenthesis or the end follows it. Read from the first bytes only: a pattern run
@@ -189,13 +192,13 @@ defmodule InfluxElixir.Client.Local.SQLWhere do
 
   @spec scan_keyword(binary(), binary(), map()) :: {:ok, [where_token()]} | {:error, map()}
   defp scan_keyword("AND", rest, %{between: true} = state),
-    do: scan_where(rest, %{append(state, "AND") | between: false})
+    do: scan_where(rest, %{append(state, "AND", rest) | between: false})
 
   # The right side of `IS [NOT] DISTINCT FROM` takes whatever follows it at
   # its depth, `AND` and `OR` included (verified: `n IS DISTINCT FROM 4 AND b`
   # is `n IS DISTINCT FROM (4 AND b)`).
   defp scan_keyword(word, rest, %{distinct: true} = state) when word in ["AND", "OR"],
-    do: scan_where(rest, append(state, word))
+    do: scan_where(rest, append(state, word, rest))
 
   defp scan_keyword("AND", rest, state), do: scan_where(rest, state |> flush_pred() |> emit(:and))
   defp scan_keyword("OR", rest, state), do: scan_where(rest, state |> flush_pred() |> emit(:or))
@@ -205,36 +208,47 @@ defmodule InfluxElixir.Client.Local.SQLWhere do
   defp scan_keyword("NOT", rest, state) do
     if String.trim(state.buf) == "",
       do: scan_where(rest, emit(state, :not)),
-      else: scan_where(rest, append(state, "NOT"))
+      else: scan_where(rest, append(state, "NOT", rest))
   end
 
   @spec word_boundary?(binary()) :: boolean()
   defp word_boundary?(""), do: true
-  defp word_boundary?(buf), do: String.ends_with?(buf, [" ", "\n", "\t", "("])
+
+  defp word_boundary?(buf),
+    do: String.ends_with?(buf, [" ", "\n", "\t", "\r", "(", ")", "'", "\""])
 
   # The keywords that change how the text after them is read are looked for at the end of the
   # predicate so far, and only in its last characters (`tail`): reading the whole of a long
   # predicate for every character added to it would be quadratic in its length.
   @tail_length 120
 
-  @spec append(map(), binary()) :: map()
-  defp append(state, text) do
+  @spec append(map(), binary(), binary()) :: map()
+  defp append(state, text, rest) do
     buf = state.buf <> text
     tail = tail_of(state.tail <> text)
 
-    # Only the end of a keyword, or a blank after it, can complete one of them.
-    if closes_keyword?(text) do
-      between = state.between or Regex.match?(~r/\bBETWEEN\s*$/iu, tail)
-      distinct = state.distinct or Regex.match?(~r/\bIS\s+(?:NOT\s+)?DISTINCT\s+FROM\s*$/iu, tail)
+    # Only the end of a keyword, with no word character following, can complete one of them.
+    if closes_keyword?(text, rest) do
+      between = state.between or Regex.match?(~r/(?<![\w.$])BETWEEN\s*$/iu, tail)
+
+      distinct =
+        state.distinct or
+          Regex.match?(~r/(?<![\w.$])IS\s+(?:NOT\s+)?DISTINCT\s+FROM\s*$/iu, tail)
+
       %{state | buf: buf, tail: tail, between: between, distinct: distinct}
     else
       %{state | buf: buf, tail: tail}
     end
   end
 
-  # `BETWEEN` ends in an `N`, `FROM` in an `M`.
-  @spec closes_keyword?(binary()) :: boolean()
-  defp closes_keyword?(text), do: text in ["n", "N", "m", "M", " ", "\n", "\t", "\r"]
+  # `BETWEEN` ends in an `N`, `FROM` in an `M`, with no word character after it.
+  @spec closes_keyword?(binary(), binary()) :: boolean()
+  defp closes_keyword?(text, rest),
+    do: text in ["n", "N", "m", "M"] and not word_continues?(rest)
+
+  @spec word_continues?(binary()) :: boolean()
+  defp word_continues?(<<c::utf8, _rest::binary>>), do: SQLIdentifiers.word_char?(c) or c == ?$
+  defp word_continues?(_rest), do: false
 
   # The last characters of a text, cut at a character.
   @spec tail_of(binary()) :: binary()

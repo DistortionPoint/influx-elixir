@@ -17,6 +17,7 @@ defmodule InfluxElixir.Client.Local.SQLClauses do
     SQLDmlOperand,
     SQLError,
     SQLExpr,
+    SQLIdentifiers,
     SQLLimit,
     SQLLimits,
     SQLLiteral,
@@ -118,11 +119,11 @@ defmodule InfluxElixir.Client.Local.SQLClauses do
     end
   end
 
-  # An output name as a term of a clause: bare when it is one word, else
-  # quoted.
+  # An output name as a term of a clause: bare when it is one word and not a
+  # keyword, else quoted.
   @spec identifier_text(binary()) :: binary()
   defp identifier_text(name) do
-    if SQLLiteral.bare_column_name?(name),
+    if SQLLiteral.bare_column_name?(name) and not SQLIdentifiers.keyword?(name),
       do: name,
       else: SQLLiteral.quote_identifier(name)
   end

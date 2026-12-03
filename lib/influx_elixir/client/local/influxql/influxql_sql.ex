@@ -4,7 +4,13 @@ defmodule InfluxElixir.Client.Local.InfluxQLSql do
   # reads: a missing tag, a double-quoted identifier, a regular expression, a
   # duration next to `now()`.
 
-  alias InfluxElixir.Client.Local.{InfluxQLError, InfluxQLRegex, InfluxQLText, SQLLiteral}
+  alias InfluxElixir.Client.Local.{
+    InfluxQLError,
+    InfluxQLRegex,
+    InfluxQLText,
+    SQLIdentifiers,
+    SQLLiteral
+  }
 
   # A duration next to `now()` is an interval in whole seconds, the unit
   # the SQL engine's INTERVAL takes; a finer one is refused by name.
@@ -119,14 +125,10 @@ defmodule InfluxElixir.Client.Local.InfluxQLSql do
   defp token_sql({:number, text}), do: InfluxQLText.leading_zero(text)
   defp token_sql({:duration, ns, text}), do: duration_sql(ns, text)
 
-  # Words the SQL the double hands on reads as keywords, though InfluxQL
-  # takes them as names.
-  @sql_words ~w(not is like ilike between case when then else exists)
-
   @spec ident_sql(binary()) :: binary()
   @doc false
   def ident_sql(name) do
-    if Regex.match?(~r/^[A-Za-z_]\w*\z/, name) and String.downcase(name) not in @sql_words,
+    if Regex.match?(~r/^[A-Za-z_]\w*\z/, name) and not SQLIdentifiers.keyword?(name),
       do: name,
       else: SQLLiteral.quote_identifier(name)
   end

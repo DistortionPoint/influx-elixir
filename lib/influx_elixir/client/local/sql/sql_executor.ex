@@ -32,6 +32,7 @@ defmodule InfluxElixir.Client.Local.SQLExecutor do
   # Pure over the points it is given: no ETS, no connection state.
 
   alias InfluxElixir.Client.Local.{
+    InfluxQLShow,
     LineProtocolNumber,
     LineProtocolParser,
     SQLAggregate,
@@ -746,7 +747,7 @@ defmodule InfluxElixir.Client.Local.SQLExecutor do
   # precision, so points less than a microsecond apart would tie and keep
   # insertion order, where the engine orders them by time (verified).
   defp order_projected(pairs, order_by, projection) do
-    outputs = Enum.map(projection, fn {_source, output} -> output end)
+    outputs = Enum.map(projection, &SQLSelect.column_output/1)
 
     keys =
       Enum.map(order_by, fn
@@ -872,7 +873,7 @@ defmodule InfluxElixir.Client.Local.SQLExecutor do
   @spec hidden_group_columns([binary() | {:expr, SQLExpr.t()}], SQLParser.parsed_query()) ::
           [binary()]
   defp hidden_group_columns(columns, query) do
-    outputs = Enum.map(query.select_columns, &SQLSelect.column_output/1)
+    outputs = SQLSelect.output_names(query)
     ordered = for {column, _direction} <- query.order_by, is_binary(column), do: column
 
     Enum.filter(columns, &(is_binary(&1) and &1 in ordered and &1 not in outputs))
@@ -958,11 +959,7 @@ defmodule InfluxElixir.Client.Local.SQLExecutor do
 
   # OFFSET skips first, then LIMIT takes, whichever order they were written.
   @spec apply_limit([term()], non_neg_integer() | nil, non_neg_integer() | nil) :: [term()]
-  defp apply_limit(items, limit, offset) do
-    items
-    |> Enum.drop(offset || 0)
-    |> then(fn skipped -> if limit, do: Enum.take(skipped, limit), else: skipped end)
-  end
+  defp apply_limit(items, limit, offset), do: InfluxQLShow.window(items, limit, offset || 0)
 
   @spec point_to_row(point(), boolean()) :: map()
   # `time` is a DateTime (microsecond precision), as on the HTTP and Flight

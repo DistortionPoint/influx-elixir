@@ -77,7 +77,7 @@ defmodule InfluxElixir.Client.Local.SQLGrouping do
   defp check_having(%{having: nil}, _grouped, _relations), do: :ok
 
   defp check_having(%{having: %{nodes: nodes}} = query, grouped, relations) do
-    outputs = Enum.map(query.select_columns, &SQLSelect.column_output/1)
+    outputs = SQLSelect.output_names(query)
 
     qualified = for {:qualified, _relation, _name} = ref <- SQLSchema.where_refs(nodes), do: ref
 

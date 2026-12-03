@@ -195,7 +195,7 @@ defmodule InfluxElixir.Client.Local.SQLLimit do
 
     case {limit, offset} do
       {{"LIMIT", {:negative, n}}, _offset} ->
-        {:error, optimizer_error("eliminate_limit", "LIMIT must be >= 0, '#{n}' was provided")}
+        {:error, negative_error(:limit, n, true)}
 
       {{"LIMIT", {:wide, n}}, _offset} ->
         {:error, uncastable(n)}
@@ -204,12 +204,7 @@ defmodule InfluxElixir.Client.Local.SQLLimit do
         {:error, uncastable(n)}
 
       {_limit, {"OFFSET", {:negative, n}}} ->
-        rule =
-          if match?({"LIMIT", {:count, _n}}, limit),
-            do: "push_down_limit",
-            else: "eliminate_limit"
-
-        {:error, optimizer_error(rule, "OFFSET must be >=0, '#{n}' was provided")}
+        {:error, negative_error(:offset, n, match?({"LIMIT", {:count, _n}}, limit))}
 
       _valid ->
         :ok
@@ -221,13 +216,26 @@ defmodule InfluxElixir.Client.Local.SQLLimit do
   defp uncastable(number),
     do: SQLError.simplify("Arrow error: Cast error: Can't cast value #{number} to type Int64")
 
-  @spec optimizer_error(binary(), binary()) :: SQLError.t()
-  defp optimizer_error(rule, message) do
-    %{
-      status: 400,
-      body: "Optimizer rule '#{rule}' failed\ncaused by\nError during planning: #{message}"
-    }
+  @doc """
+  The DataFusion optimizer error body for a negative `LIMIT` or `OFFSET` (`limit?` is whether
+  the query also has a `LIMIT`).
+  """
+  @spec negative_error_body(:limit | :offset, integer() | binary(), boolean()) :: binary()
+  def negative_error_body(:limit, n, _limit?),
+    do: optimizer_body("eliminate_limit", "LIMIT must be >= 0, '#{n}' was provided")
+
+  def negative_error_body(:offset, n, limit?) do
+    rule = if limit?, do: "push_down_limit", else: "eliminate_limit"
+    optimizer_body(rule, "OFFSET must be >=0, '#{n}' was provided")
   end
+
+  @spec negative_error(:limit | :offset, integer() | binary(), boolean()) :: SQLError.t()
+  defp negative_error(kind, n, limit?),
+    do: %{status: 400, body: negative_error_body(kind, n, limit?)}
+
+  @spec optimizer_body(binary(), binary()) :: binary()
+  defp optimizer_body(rule, message),
+    do: "Optimizer rule '#{rule}' failed\ncaused by\nError during planning: #{message}"
 
   @doc "The LIMIT of the text after the table: a count, a `$name` or `nil`."
   @spec limit(binary()) :: clause()

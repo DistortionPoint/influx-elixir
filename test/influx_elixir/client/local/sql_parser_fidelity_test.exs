@@ -893,5 +893,66 @@ defmodule InfluxElixir.Client.Local.SQLParserFidelityTest do
               }} =
                Local.query_sql(conn, "DESC extended.Cpu", database: "iq_db")
     end
+
+    test "handles between-prefixed columns and keyword aliases in ORDER BY and InfluxQL WHERE/SHOW" do
+      {:ok, conn} = Local.start(databases: ["iq_db"])
+      on_exit(fn -> Local.stop(conn) end)
+
+      assert {:ok, :written} =
+               Local.write(
+                 conn,
+                 ~S(m,host=a,true=yes,null=none between_a=1i,between=2i,v=10i,and=5i,b=true 1000) <>
+                   "\n" <>
+                   ~S(m,host=b,true=no,null=some between_a=1i,between=3i,v=20i,and=6i,b=true 2000),
+                 database: "iq_db",
+                 precision: :nanosecond
+               )
+
+      assert {:ok, [%{"v" => 10}, %{"v" => 20}]} =
+               Local.query_sql(
+                 conn,
+                 ~S[SELECT v FROM m AS t WHERE between_a = 1 AND t."between" >= 2 AND (host = 'a' OR "b") AND time < now()AND v >= 10 ORDER BY v],
+                 database: "iq_db"
+               )
+
+      assert {:ok, [%{"v" => 10}]} =
+               Local.query_sql(
+                 conn,
+                 "SELECT v FROM m WHERE between_a = 1\rAND v = 10",
+                 database: "iq_db"
+               )
+
+      assert {:ok, [%{"where" => 20}, %{"where" => 10}]} =
+               Local.query_sql(
+                 conn,
+                 ~S[SELECT v AS "where" FROM m ORDER BY 1 DESC],
+                 database: "iq_db"
+               )
+
+      assert {:ok, [%{"having" => 1, "host" => "b"}, %{"having" => 1, "host" => "a"}]} =
+               Local.query_sql(
+                 conn,
+                 ~S[SELECT host, count(*) AS "having" FROM m GROUP BY host ORDER BY 2 DESC, 1 DESC],
+                 database: "iq_db"
+               )
+
+      assert {:ok, [%{"v" => 10}]} =
+               Local.query_influxql(
+                 conn,
+                 ~S[SELECT v FROM m WHERE "and" = 5 AND "true" = 'yes' AND "null" = 'none'],
+                 database: "iq_db"
+               )
+
+      assert {:error,
+              %{
+                status: 400,
+                body: "Error during planning: expected string but got regex"
+              }} =
+               Local.query_influxql(
+                 conn,
+                 ~S[SHOW MEASUREMENTS WITH MEASUREMENT = /a\/b--c;d/],
+                 database: "iq_db"
+               )
+    end
   end
 end
