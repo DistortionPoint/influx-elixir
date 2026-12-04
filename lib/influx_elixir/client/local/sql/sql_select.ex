@@ -231,7 +231,7 @@ defmodule InfluxElixir.Client.Local.SQLSelect do
 
   @spec implicit_alias(binary()) :: {binary(), binary() | nil}
   defp implicit_alias(item) do
-    case SQLMask.run(~r/^(.*?[\w)"'\]])\s+([\p{L}_]\w*|"(?:[^"]|"")*")\s*$/su, item) do
+    case SQLMask.run(~r/^(.*?(?:[\w)"'\]]|\d\.))\s+([\p{L}_]\w*|"(?:[^"]|"")*")\s*$/su, item) do
       [_full, body, word] ->
         if alias_word?(word) and expression_end?(body) and not type_word?(body, word),
           do: {String.trim(body), name(word)},
@@ -542,7 +542,7 @@ defmodule InfluxElixir.Client.Local.SQLSelect do
   @doc "Extracts the interval literal from `DATE_BIN(INTERVAL '<interval>', time)`, or `nil`."
   @spec date_bin_time_interval(binary()) :: binary() | nil
   def date_bin_time_interval(text) do
-    case Regex.run(~r/(?i)^DATE_BIN\s*\(\s*INTERVAL\s+'([^']+)'\s*,\s*time\s*\)$/u, text) do
+    case Regex.run(~r/(?i)^\s*DATE_BIN\s*\(\s*INTERVAL\s+'([^']+)'\s*,\s*time\s*\)\s*$/u, text) do
       [_full, interval] -> interval
       nil -> nil
     end

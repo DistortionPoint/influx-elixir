@@ -164,12 +164,13 @@ defmodule InfluxElixir.Client.Local.SQLClauses do
       :not_positional ->
         unquoted = SQLLiteral.unquoted(term)
 
-        case Enum.find(items, fn {expr, name} ->
-               name == unquoted and SQLLiteral.unquoted(expr) != unquoted and
-                 not MapSet.member?(qualified, unquoted)
-             end) do
+        case SQLLiteral.column_token?(term) &&
+               Enum.find(items, fn {expr, name} ->
+                 name == unquoted and SQLLiteral.unquoted(expr) != unquoted and
+                   not MapSet.member?(qualified, unquoted)
+               end) do
           {expr, _name} -> {:ok, expr}
-          nil -> {:ok, term}
+          _no_alias -> {:ok, term}
         end
 
       {:error, _reason} = error ->

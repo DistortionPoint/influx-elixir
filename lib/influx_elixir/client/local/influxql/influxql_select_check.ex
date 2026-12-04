@@ -16,7 +16,7 @@ defmodule InfluxElixir.Client.Local.InfluxQLSelectCheck do
   }
 
   @select_start ~q/^\s*SELECT(?![\w])\s*/i
-  @regex_column ~q/^\/(?:[^\/\\]|\\.)+\/(?:\s*AS\s+(?:"[^"]+"|\w+))?$/s
+  @regex_column ~q/^\/(?:[^\/\\]|\\.)+\/(?:\s*AS\s+(?:"[^"]+"|[A-Za-z_]\w*))?$/is
 
   # An operator, what follows it up to the operand (signs and opening
   # parentheses) and the word the operand starts with.
@@ -305,8 +305,12 @@ defmodule InfluxElixir.Client.Local.InfluxQLSelectCheck do
   @spec readable_piece?(binary()) :: boolean()
   defp readable_piece?(piece) do
     text = InfluxQLLex.trim_both_blanks(piece)
-    InfluxQLArgs.item?(text) or Regex.match?(@regex_column, text)
+    InfluxQLArgs.item?(text) or regex_column?(text)
   end
+
+  @spec regex_column?(binary()) :: boolean()
+  defp regex_column?(text),
+    do: Regex.match?(@regex_column, text) and is_nil(reserved_alias(text, 0))
 
   @spec check_item(
           binary(),
@@ -317,25 +321,17 @@ defmodule InfluxElixir.Client.Local.InfluxQLSelectCheck do
         ) ::
           InfluxQLCheck.positioned() | nil
   defp check_item(whole, piece, at, {index, last?, prior_read?}, from_keyword_at) do
-    text = InfluxQLLex.trim_blanks(piece)
+    text = InfluxQLLex.trim_both_blanks(piece)
     start = at + InfluxQLLex.skip_blanks(piece, 0)
-    text = InfluxQLLex.trim_trailing_blanks(text)
-
     eot = list_end(prior_read?, last?, from_keyword_at, at + byte_size(piece))
 
     cond do
       # A regular expression for columns (`/re/`, `/re/ AS x`) is no division.
-      Regex.match?(@regex_column, text) ->
+      regex_column?(text) ->
         nil
 
-      String.downcase(text) == "distinct" and last? ->
-        engine(
-          from_keyword_at,
-          InfluxQLError.syntax_error_body(:distinct, from_keyword_at, whole)
-        )
-
       String.downcase(text) == "distinct" ->
-        InfluxQLCheck.refuse(start, "unsupported InfluxQL (DISTINCT)")
+        distinct_error(last?, from_keyword_at, start, whole)
 
       index > 0 and unreadable_start?(text) ->
         engine(start, InfluxQLError.syntax_error_body(:nom, 0, whole))
@@ -356,6 +352,15 @@ defmodule InfluxElixir.Client.Local.InfluxQLSelectCheck do
         nil
     end
   end
+
+  @spec distinct_error(boolean(), non_neg_integer(), non_neg_integer(), binary()) ::
+          InfluxQLCheck.positioned()
+  defp distinct_error(true, from_keyword_at, _start, whole),
+    do:
+      engine(from_keyword_at, InfluxQLError.syntax_error_body(:distinct, from_keyword_at, whole))
+
+  defp distinct_error(false, _from_keyword_at, start, _whole),
+    do: InfluxQLCheck.refuse(start, "unsupported InfluxQL (DISTINCT)")
 
   # What the engine's parser stops at inside an item, before any other error of it: a regular
   # expression for columns followed by anything but `AS`, an arithmetic operator or the end

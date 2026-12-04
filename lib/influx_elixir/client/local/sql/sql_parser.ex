@@ -250,12 +250,14 @@ defmodule InfluxElixir.Client.Local.SQLParser do
 
   @spec parse_single_select(binary()) :: {:ok, parsed_query()} | {:error, term()}
   defp parse_single_select(sql) do
-    {sql, cross_join} =
-      sql |> String.trim() |> SQLNoFrom.add_table() |> SQLQualifier.split_cross_join()
+    with {:ok, sql} <- unwrap(sql) do
+      {sql, cross_join} =
+        sql |> String.trim() |> SQLNoFrom.add_table() |> SQLQualifier.split_cross_join()
 
-    with {:ok, {normalised, qualifier, qualified, zones}} <-
-           SQLQualifier.strip(sql, cross_join) do
-      parse_stripped(normalised, qualifier, qualified, zones, cross_join)
+      with {:ok, {normalised, qualifier, qualified, zones}} <-
+             SQLQualifier.strip(sql, cross_join) do
+        parse_stripped(normalised, qualifier, qualified, zones, cross_join)
+      end
     end
   end
 

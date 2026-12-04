@@ -1030,5 +1030,72 @@ defmodule InfluxElixir.Client.Local.SQLParserFidelityTest do
 
       assert body =~ ~S[unexpected argument \"a:b\"]
     end
+
+    test "parenthesized CTE bodies, trailing-dot float implicit aliases, GROUP BY expression vs quoted alias, and InfluxQL regex column aliases" do
+      {:ok, conn} = Local.start(databases: ["test_db"])
+      on_exit(fn -> Local.stop(conn) end)
+
+      assert {:ok, :written} =
+               Local.write(
+                 conn,
+                 "m,host=a a=1i,b=2i,v=10i 1000000000\n" <>
+                   "m,host=b a=1i,b=2i,v=20i 2000000000",
+                 database: "test_db",
+                 precision: :nanosecond
+               )
+
+      assert {:ok, [%{"a" => 1}]} =
+               Local.query_sql(
+                 conn,
+                 "WITH t AS ((SELECT 1 AS a)) (SELECT a FROM t)",
+                 database: "test_db"
+               )
+
+      assert {:ok, [%{"a" => 1.0}]} =
+               Local.query_sql(
+                 conn,
+                 "SELECT 1. a FROM m LIMIT 1",
+                 database: "test_db"
+               )
+
+      assert {:ok, rows} =
+               Local.query_sql(
+                 conn,
+                 ~S[SELECT a + b AS "v + 1", v + 1 AS v1 FROM m GROUP BY a, b, v + 1 ORDER BY v1],
+                 database: "test_db"
+               )
+
+      assert rows == [
+               %{"v + 1" => 3, "v1" => 11},
+               %{"v + 1" => 3, "v1" => 21}
+             ]
+
+      assert {:error, %{status: 400, body: body}} =
+               Local.query_influxql(
+                 conn,
+                 "SELECT /v/ AS select FROM m",
+                 database: "test_db"
+               )
+
+      assert body =~ "invalid field alias, expected identifier"
+
+      assert {:error, %{status: 400, body: body}} =
+               Local.query_influxql(
+                 conn,
+                 "SELECT /v/ AS 1 FROM m",
+                 database: "test_db"
+               )
+
+      assert body =~ "invalid field alias, expected identifier"
+
+      assert {:error, %{status: 400, body: body}} =
+               Local.query_influxql(
+                 conn,
+                 "SELECT /v/ as x, v( FROM m",
+                 database: "test_db"
+               )
+
+      assert body =~ ~S[Parsing Failure: Nom("FROM m", Char)]
+    end
   end
 end
