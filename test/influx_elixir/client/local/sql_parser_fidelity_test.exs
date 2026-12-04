@@ -953,6 +953,82 @@ defmodule InfluxElixir.Client.Local.SQLParserFidelityTest do
                  ~S[SHOW MEASUREMENTS WITH MEASUREMENT = /a\/b--c;d/],
                  database: "iq_db"
                )
+
+      assert {:ok, [%{"v" => 10}, %{"v" => 20}]} =
+               Local.query_influxql(
+                 conn,
+                 "SELECT v FROM /m|a--b;into/ GROUP BY /host|x--y;limit 1/",
+                 database: "iq_db"
+               )
+
+      {:ok, ent} = Local.start(databases: ["ent_db"], profile: :v3_enterprise)
+      on_exit(fn -> Local.stop(ent) end)
+
+      assert {:ok, :written} =
+               Local.write(
+                 ent,
+                 ~S(m,host=a v=1i 1000) <>
+                   "\n" <>
+                   ~S(m,host=b v=2i 2000) <>
+                   "\n" <>
+                   ~S(m,host=c v=3i 3000) <>
+                   "\n" <>
+                   ~S(r,rk=x rv=9i 1000) <>
+                   "\n" <>
+                   ~S(a\ b,host=a v=5i 1000),
+                 database: "ent_db",
+                 precision: :nanosecond
+               )
+
+      assert {:ok, [%{"v" => 5}]} =
+               Local.query_sql(
+                 ent,
+                 ~S[SELECT t.v FROM iox."a b" AS t],
+                 database: "ent_db"
+               )
+
+      assert {:ok, rows} =
+               Local.query_sql(
+                 ent,
+                 "SELECT m.v, r.rv, iox.r.rk FROM m CROSS JOIN iox.r WHERE m.host = 'a'",
+                 database: "ent_db"
+               )
+
+      assert rows == [%{"rk" => "x", "rv" => 9, "v" => 1}]
+
+      assert {:ok, %{"rows_affected" => 1}} =
+               Local.execute_sql(
+                 ent,
+                 "DELETE FROM iox.m AS t WHERE t.host = 'a'",
+                 database: "ent_db"
+               )
+
+      assert {:ok, %{"rows_affected" => 1}} =
+               Local.execute_sql(
+                 ent,
+                 "DELETE FROM public.iox.m WHERE m.host = 'b'",
+                 database: "ent_db"
+               )
+
+      assert {:ok, %{"rows_affected" => 1}} =
+               Local.execute_sql(
+                 ent,
+                 "DELETE FROM m WHERE m.host = 'c'",
+                 database: "ent_db"
+               )
+
+      assert {:ok, []} = Local.query_sql(ent, "SELECT * FROM m", database: "ent_db")
+
+      {:ok, v2} = Local.start(databases: ["bkt"], profile: :v2)
+      on_exit(fn -> Local.stop(v2) end)
+
+      assert {:error, %{status: 400, body: body}} =
+               Local.query_flux(
+                 v2,
+                 ~S[from(bucket: "bkt") |> range(start: -1h) |> yield("a:b")]
+               )
+
+      assert body =~ ~S[unexpected argument \"a:b\"]
     end
   end
 end

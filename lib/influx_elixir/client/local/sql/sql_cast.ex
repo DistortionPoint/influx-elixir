@@ -198,11 +198,11 @@ defmodule InfluxElixir.Client.Local.SQLCast do
   defp to_string_value(:neg_inf), do: {:ok, "-inf"}
   defp to_string_value(:nan), do: {:ok, "NaN"}
 
-  # `{:dec, 25000, 4}` is "2.5000"; `{:dec, -5, 4}` is "-0.0005".
+  @doc "Formats a scaled decimal integer (`coefficient * 10^-scale`) as text (`\"2.5000\"`)."
   @spec decimal_text(integer(), non_neg_integer()) :: binary()
-  defp decimal_text(coefficient, 0), do: Integer.to_string(coefficient)
+  def decimal_text(coefficient, 0), do: Integer.to_string(coefficient)
 
-  defp decimal_text(coefficient, scale) do
+  def decimal_text(coefficient, scale) do
     digits = coefficient |> abs() |> Integer.to_string() |> String.pad_leading(scale + 1, "0")
     {whole, fraction} = String.split_at(digits, -scale)
     sign = if coefficient < 0, do: "-", else: ""

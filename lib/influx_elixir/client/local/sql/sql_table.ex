@@ -15,11 +15,15 @@ defmodule InfluxElixir.Client.Local.SQLTable do
   # qualifier; the name a query prints for a column it does not name (`count(iox.m.v)`) is the
   # one the `FROM` wrote.
 
-  alias InfluxElixir.Client.Local.{SQLError, SQLInformation}
+  alias InfluxElixir.Client.Local.{SQLError, SQLInformation, SQLLiteral}
 
   @catalog "public"
   @engine_schemas ["system", "information_schema"]
   @modelled ~w(tables columns schemata)
+  @part ~S/(?:[\p{L}\p{N}_$]+|"(?:[^"]|"")+")/
+  @part_regex ~r/[\p{L}\p{N}_$]+|"(?:[^"]|"")+"/u
+  @reference "(?:#{@part}(?:\\.#{@part})*)"
+  @dotted_reference Regex.compile!("\\A#{@part}(?:\\.#{@part})+\\z", "u")
 
   # The engine's own tables, in the order it lists them, with their columns in the order it
   # defines them (the order its errors list them in and an `INSERT` without a column list takes
@@ -224,13 +228,40 @@ defmodule InfluxElixir.Client.Local.SQLTable do
     end
   end
 
+  @doc "The regex pattern string for a single or dotted table reference."
+  @spec reference_pattern() :: binary()
+  def reference_pattern, do: @reference
+
+  @doc "Whether `text` is a multi-part dotted table reference (`schema.table`, `iox.\"a b\"`, etc.)."
+  @spec dotted_reference?(binary()) :: boolean()
+  def dotted_reference?(text), do: Regex.match?(@dotted_reference, text)
+
+  @doc "The raw parts (`[\\p{L}\\p{N}_$]+` or `\"...\"`) of a table reference."
+  @spec raw_parts(binary()) :: [binary()]
+  def raw_parts(reference), do: for([part] <- Regex.scan(@part_regex, reference), do: part)
+
+  @doc "The normalized parts of a table reference (quoted parts unescaped, bare parts lowercased)."
+  @spec parts(binary()) :: [binary()]
+  def parts(reference), do: reference |> raw_parts() |> Enum.map(&normalize_part/1)
+
+  @spec normalize_part(binary()) :: binary()
+  defp normalize_part("\"" <> _rest = quoted), do: SQLLiteral.identifier_name(quoted)
+  defp normalize_part(bare), do: String.downcase(bare, :ascii)
+
   @doc """
   Resolves a table reference (bare or split into parts) as the engine reads it. The tables of
   the engine's own other than three of `information_schema` are not modelled: they resolve to
   a refusal by name.
   """
   @spec resolve(binary() | [binary()]) :: resolved()
-  def resolve(text) when is_binary(text), do: text |> String.split(".") |> resolve()
+  def resolve(text) when is_binary(text) do
+    parts =
+      if dotted_reference?(text),
+        do: text |> raw_parts() |> Enum.map(&SQLLiteral.unquoted/1),
+        else: String.split(text, ".")
+
+    resolve(parts)
+  end
 
   def resolve(parts) when is_list(parts) do
     case locate(parts) do

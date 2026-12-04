@@ -830,9 +830,9 @@ defmodule InfluxElixir.Client.Local.Flux do
       |> split_top_level(",")
       |> Enum.reject(&(String.trim(&1) == ""))
       |> Enum.map(fn pair ->
-        case String.split(pair, ":", parts: 2) do
-          [key, value] -> {String.trim(key), String.trim(value)}
-          [bare] -> {String.trim(bare), ""}
+        case Regex.run(~r/\A\s*([A-Za-z_]\w*)\s*:\s*(.*)\z/s, pair) do
+          [_full, key, value] -> {key, String.trim(value)}
+          nil -> {String.trim(pair), ""}
         end
       end)
 
@@ -1067,11 +1067,15 @@ defmodule InfluxElixir.Client.Local.Flux do
   @spec number(binary()) :: {:ok, number()} | :error
   defp number(text) do
     case Integer.parse(text) do
-      {n, ""} -> {:ok, n}
-      _float -> {:ok, String.to_float(text)}
+      {n, ""} ->
+        {:ok, n}
+
+      _float ->
+        case Options.safe_float_parse(text) do
+          {f, ""} -> {:ok, f}
+          _invalid -> :error
+        end
     end
-  rescue
-    ArgumentError -> :error
   end
 
   @spec parse_or(list()) :: {:ok, predicate(), list()} | :error

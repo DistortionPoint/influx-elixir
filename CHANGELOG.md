@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **`Client.Local.SQLTable`, `Client.Local.SQLQualifier`, `Client.Local.SQLParser`, and `Client.Local.SQLQuery` did not resolve dotted table references with double-quoted parts (`SELECT * FROM iox."a b"`, `SELECT * FROM "public"."iox"."a b"`), `CROSS JOIN` with a schema-qualified right table (`SELECT m.v, r.rv, iox.r.rk FROM m CROSS JOIN iox.r`), or Enterprise `DELETE FROM` statements with schema-qualified table names, table aliases, or column qualifiers (`DELETE FROM iox.m AS t WHERE t.host = 'a'`, `DELETE FROM public.iox.m WHERE m.host = 'b'`, `DELETE FROM m WHERE m.host = 'c'`), `Client.Local.InfluxQLText` and `Client.Local.InfluxQLParser` did not mask `/.../` regex literals in `FROM` or `GROUP BY` (`SELECT v FROM /m|a--b;into/ GROUP BY /host|x--y;limit 1/`), and `Client.Local.Flux.named_args/3` split colons inside positional string arguments (`yield("a:b")`) as keyword parameter names.**
+  `SQLTable.resolve/1` now splits multi-part dotted table references via `SQLTable.raw_parts/1` and `SQLLiteral.unquoted/1` so quoted parts inside `iox."a b"` or `"public"."iox"."a b"` resolve to measurement `"a b"`, `SQLQualifier` adds `resolve_table/1`, uses `(?!\.)` after `"[^"]+"` in `@cross_join_pattern`, `@from_alias_pattern`, and `SQLParser.@select_pattern` (and excludes `,` from bare table names in `@from_alias_pattern`) so dotted references starting with a quoted schema are matched whole, and resolves `CROSS JOIN iox.r` to measurement `"r"` while stripping `r.`, `iox.r.`, and `public.iox.r.` column qualifiers, `SQLQuery.enterprise_delete/4` and `SQLQuery.execute_delete/4` run `SQLQualifier.strip/2` to strip table aliases and column qualifiers and resolve schema-qualified table names via `SQLQualifier.resolve_table/1`, `InfluxQLText.mask_regex_literals/1` and `InfluxQLParser.regex_closing?/2` mask `/.../` regex literals after `FROM` (including `db.rp./re/` and `db../re/`) and `GROUP BY`, and `Flux.named_args/3` requires a valid identifier key before `:` (`\A\s*([A-Za-z_]\w*)\s*:\s*(.*)\z`).
+
+### Changed
+- **Consolidated duplicate helpers across `Flight.Reader`, `Write.LineProtocol`, and `Client.Local` (`Flux`, `SQLCast`, `SQLParser`, `SQLQualifier`, `SQLShow`, `SQLTable`, and `Writes`).**
+  Added `SQLTable.reference_pattern/0`, `SQLTable.dotted_reference?/1`, `SQLTable.raw_parts/1`, and `SQLTable.parts/1` for reuse across `SQLQualifier`, `SQLShow`, and `SQLTable` (removing `SQLShow.raw_parts/1`, `SQLShow.parts/1`, and `SQLShow.normalize_part/1`), reused `SQLQualifier.resolve_table/1` across `SQLParser`, `SQLQualifier`, and `SQLQuery`, exposed `LineProtocol.escape/2` for reuse in `Writes.series_key/1` (removing `Writes.escape_key/1`), exposed `SQLCast.decimal_text/2` and reused `Durations.pad/2` in `Flight.Reader`, and reused `Options.safe_float_parse/1` in `Flux.number/1`.
+
 ## [0.1.77] - 2026-12-03
 
 ### Fixed

@@ -29,7 +29,6 @@ defmodule InfluxElixir.Client.Local.SQLParser do
   # Pure functions only: no ETS, no connection state.
 
   alias InfluxElixir.Client.Local.{
-    LineProtocolParser,
     SQLAggExpr,
     SQLBind,
     SQLClauses,
@@ -46,7 +45,6 @@ defmodule InfluxElixir.Client.Local.SQLParser do
     SQLQualifier,
     SQLSelect,
     SQLSyntax,
-    SQLTable,
     SQLTime,
     SQLWhere
   }
@@ -54,7 +52,7 @@ defmodule InfluxElixir.Client.Local.SQLParser do
   # The one place a SELECT is cut into its parts. A measurement name is
   # quoted, or bare with escaped spaces ("my\ measurement") — everything up
   # to the first unescaped space. `rest` is whatever follows the table.
-  @select_pattern ~r/(?i)^\s*SELECT\s+(?<distinct>DISTINCT\s+)?(?<columns>.+?)(?<=\S)\s+FROM\s+(?:"(?<quoted>[^"]+)"|(?<bare>(?:[^\s\\]|\\.)+))\s*(?<rest>.*)$/su
+  @select_pattern ~r/(?i)^\s*SELECT\s+(?<distinct>DISTINCT\s+)?(?<columns>.+?)(?<=\S)\s+FROM\s+(?:"(?<quoted>[^"]+)"(?!\.)|(?<bare>(?:[^\s\\]|\\.)+))\s*(?<rest>.*)$/su
 
   @typedoc false
   @typep split :: %{
@@ -395,17 +393,7 @@ defmodule InfluxElixir.Client.Local.SQLParser do
   # bare one with dots is a qualified reference (see `SQLTable`), any other
   # a measurement.
   @spec table_reference(binary(), binary()) :: {binary(), SQLError.t() | nil}
-  defp table_reference("", bare) do
-    if Regex.match?(~r/\A[\p{L}\p{N}_$]+(?:\.[\p{L}\p{N}_$]+)+\z/u, bare) do
-      case SQLTable.resolve(bare) do
-        {:ok, %{measurement: measurement}} -> {measurement, nil}
-        {:error, error} -> {bare, error}
-      end
-    else
-      {LineProtocolParser.unescape_measurement(bare), nil}
-    end
-  end
-
+  defp table_reference("", bare), do: SQLQualifier.resolve_table(bare)
   defp table_reference(quoted, _bare), do: {SQLLiteral.unescape_identifier(quoted), nil}
 
   @spec dispatch_select(split(), binary(), binary() | nil) ::

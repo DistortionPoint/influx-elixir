@@ -18,7 +18,7 @@ defmodule InfluxElixir.Client.Local.SQLQualifier do
   # Keywords that can follow a table name are clauses (or constructs), never an alias.
   @not_an_alias ~w(AS WHERE GROUP ORDER LIMIT JOIN CROSS INNER LEFT RIGHT FULL OUTER NATURAL UNION EXCEPT INTERSECT HAVING OFFSET ON USING)
 
-  @cross_join_pattern ~r/(?i)(\bFROM\s+(?:"[^"]+"|(?:[^\s\\]|\\.)+)(?:\s+(?:AS\s+)?(?!CROSS\b)(?:"[^"]+"|\w+))?)\s+CROSS\s+JOIN\s+("[^"]+"|(?:[^\s\\]|\\.)+)(?:\s+(?:AS\s+)?(?!(?:#{Enum.join(@not_an_alias, "|")})\b)("[^"]+"|\w+))?/u
+  @cross_join_pattern ~r/(?i)(\bFROM\s+(?:"[^"]+"(?!\.)|(?:[^\s\\]|\\.)+)(?:\s+(?:AS\s+)?(?!CROSS\b)(?:"[^"]+"|\w+))?)\s+CROSS\s+JOIN\s+("[^"]+"(?!\.)|(?:[^\s\\]|\\.)+)(?:\s+(?:AS\s+)?(?!(?:#{Enum.join(@not_an_alias, "|")})\b)("[^"]+"|\w+))?/u
 
   @doc """
   Takes the right side of a `CROSS JOIN` out of the text, with the names it is
@@ -28,10 +28,18 @@ defmodule InfluxElixir.Client.Local.SQLQualifier do
   def split_cross_join(sql) do
     case Regex.run(@cross_join_pattern, SQLMask.hidden_from(sql), return: :index) do
       [{start, length}, left, table | alias_name] ->
-        name = sql |> SQLMask.cut(table) |> table_name()
-        names = [name | Enum.map(alias_name, &(sql |> SQLMask.cut(&1) |> SQLLiteral.unquoted()))]
+        raw = SQLMask.cut(sql, table)
+        {measurement, _table_error} = resolve_table(raw)
+        table_text = table_name(raw)
+
+        names =
+          case Enum.map(alias_name, &(sql |> SQLMask.cut(&1) |> SQLLiteral.unquoted())) do
+            [alias_text] -> [alias_text]
+            [] -> (table_qualifiers(raw, table_text) -- [table_text]) ++ [table_text]
+          end
+
         tail = binary_part(sql, start + length, byte_size(sql) - start - length)
-        {binary_part(sql, 0, start) <> SQLMask.cut(sql, left) <> tail, {name, names}}
+        {binary_part(sql, 0, start) <> SQLMask.cut(sql, left) <> tail, {measurement, names}}
 
       nil ->
         {sql, nil}
@@ -43,7 +51,7 @@ defmodule InfluxElixir.Client.Local.SQLQualifier do
   # alias from FROM and the `qualifier.` prefixes outside string literals.
   # A keyword after the table is a clause (or an unsupported construct that
   # `check_clauses/1` will name), never an alias.
-  @from_alias_pattern ~r/(?i)(FROM\s+("[^"]+"|(?:[^\s\\(]|\\.)(?:[^\s\\]|\\.)*))(?:\s+(?:AS\s+)?(?!(?:#{Enum.join(@not_an_alias, "|")})\b)("[^"]+"|\w+))?/u
+  @from_alias_pattern ~r/(?i)(FROM\s+("[^"]+"(?!\.)|(?:[^\s\\(,]|\\.)(?:[^\s\\,]|\\.)*))(?:\s+(?:AS\s+)?(?!(?:#{Enum.join(@not_an_alias, "|")})\b)("[^"]+"|\w+))?/u
 
   @doc """
   The text without the qualifiers of its table (and of the joined one), the
@@ -70,10 +78,10 @@ defmodule InfluxElixir.Client.Local.SQLQualifier do
           {binary(), binary(), %{binary() => binary()}, zones()}
   defp strip_names(sql, cross_join) do
     # The joined table is known by its alias when it has one, by its name
-    # otherwise.
+    # (and any schema tails) otherwise.
     joined_names =
       case cross_join do
-        {_table, names} -> [List.last(names)]
+        {_table, names} -> names
         nil -> []
       end
 
@@ -94,8 +102,9 @@ defmodule InfluxElixir.Client.Local.SQLQualifier do
         {text, alias_text, qualified, zones}
 
       [_full, _from_clause, table] ->
-        table_text = table_name(SQLMask.cut(sql, table))
-        also = table_qualifiers(SQLMask.cut(sql, table), table_text)
+        raw = SQLMask.cut(sql, table)
+        table_text = table_name(raw)
+        also = table_qualifiers(raw, table_text)
         {text, qualified, zones} = drop_qualifiers(sql, [table_text | also] ++ joined_names)
         {text, table_text, qualified, zones}
 
@@ -107,13 +116,47 @@ defmodule InfluxElixir.Client.Local.SQLQualifier do
   # A bare table is also known by the tails of its full name (`m` is
   # `iox.m` and `public.iox.m`); a quoted one only by its name.
   @spec table_qualifiers(binary(), binary()) :: [binary()]
-  defp table_qualifiers("\"" <> _quoted, _table_text), do: []
-  defp table_qualifiers(_raw, table_text), do: SQLTable.qualifiers(table_text)
+  defp table_qualifiers(raw, _table_text) do
+    if String.starts_with?(raw, "\"") and not SQLTable.dotted_reference?(raw),
+      do: [],
+      else: SQLTable.qualifiers(raw)
+  end
 
   @doc "A table as the engine names it: a quoted one without its quotes, a doubled quote one quote."
   @spec table_name(binary()) :: binary()
-  def table_name("\"" <> _rest = quoted), do: SQLLiteral.identifier_name(quoted)
-  def table_name(bare), do: LineProtocolParser.unescape_measurement(bare)
+  def table_name(raw) do
+    cond do
+      SQLTable.dotted_reference?(raw) ->
+        raw |> SQLTable.raw_parts() |> Enum.map_join(".", &SQLLiteral.unquoted/1)
+
+      String.starts_with?(raw, "\"") ->
+        SQLLiteral.identifier_name(raw)
+
+      true ->
+        LineProtocolParser.unescape_measurement(raw)
+    end
+  end
+
+  @doc """
+  Resolves a raw table token (quoted or bare, optionally schema-qualified) to
+  `{measurement, table_error}`.
+  """
+  @spec resolve_table(binary()) :: {binary(), SQLError.t() | nil}
+  def resolve_table(raw) do
+    cond do
+      SQLTable.dotted_reference?(raw) ->
+        case SQLTable.resolve(raw) do
+          {:ok, %{measurement: measurement}} -> {measurement, nil}
+          {:error, error} -> {table_name(raw), error}
+        end
+
+      String.starts_with?(raw, "\"") ->
+        {SQLLiteral.identifier_name(raw), nil}
+
+      true ->
+        {LineProtocolParser.unescape_measurement(raw), nil}
+    end
+  end
 
   # A qualifier is the table's name or its alias, bare or quoted; a quoted
   # one is dropped only when it is exactly the name (the engine reads

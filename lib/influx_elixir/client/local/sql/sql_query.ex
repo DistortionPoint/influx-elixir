@@ -446,17 +446,22 @@ defmodule InfluxElixir.Client.Local.SQLQuery do
         {:error, error}
 
       _planned ->
-        normalized = trimmed |> String.replace(~r/;\s*\z/, "") |> SQLIdentifiers.normalize()
+        normalized =
+          trimmed
+          |> String.replace(~r/;\s*\z/, "")
+          |> SQLIdentifiers.normalize()
 
-        case Regex.run(
-               ~r/^(?i)DELETE\s+FROM\s+("(?:[^"]|"")+"|(?:[^\s\\;]|\\.)+)(.*)$/s,
-               normalized
-             ) do
-          [_full, measurement_raw, rest] ->
-            execute_delete(table, database, measurement_raw, rest)
-
-          nil ->
-            {:error, SQLError.planning("DML not supported: Delete")}
+        with {:ok, {stripped, _qualifier, _qualified, _zones}} <-
+               SQLQualifier.strip(normalized, nil),
+             [_full, measurement_raw, rest] <-
+               Regex.run(
+                 ~r/^(?i)DELETE\s+FROM\s+("(?:[^"]|"")+"(?!\.)|(?:[^\s\\;]|\\.)+)(.*)$/s,
+                 stripped
+               ) do
+          execute_delete(table, database, measurement_raw, rest)
+        else
+          {:error, _reason} = error -> error
+          nil -> {:error, SQLError.planning("DML not supported: Delete")}
         end
     end
   end
@@ -464,7 +469,7 @@ defmodule InfluxElixir.Client.Local.SQLQuery do
   @spec execute_delete(Store.t(), binary(), binary(), binary()) ::
           {:ok, map()} | {:error, term()}
   defp execute_delete(table, database, measurement_raw, rest) do
-    measurement = SQLQualifier.table_name(measurement_raw)
+    {measurement, _table_error} = SQLQualifier.resolve_table(measurement_raw)
 
     with {:ok, where} <- SQLParser.parse_where(rest) do
       count =

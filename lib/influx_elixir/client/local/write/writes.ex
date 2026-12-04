@@ -18,6 +18,8 @@ defmodule InfluxElixir.Client.Local.Writes do
     Store
   }
 
+  alias InfluxElixir.Write.LineProtocol
+
   @spec write(InfluxElixir.Client.connection(), binary(), keyword()) ::
           InfluxElixir.Client.write_result()
   def write(%{table: table, profile: profile} = conn, payload, opts) do
@@ -362,13 +364,12 @@ defmodule InfluxElixir.Client.Local.Writes do
     tags =
       point.tags
       |> Enum.sort()
-      |> Enum.map_join(fn {key, value} -> "," <> escape_key(key) <> "=" <> escape_key(value) end)
+      |> Enum.map_join(fn {key, value} ->
+        "," <> LineProtocol.escape(key, :tag_v2) <> "=" <> LineProtocol.escape(value, :tag_v2)
+      end)
 
-    String.replace(point.measurement, [",", " "], &("\\" <> &1)) <> tags
+    LineProtocol.escape(point.measurement, :measurement_v2) <> tags
   end
-
-  @spec escape_key(binary()) :: binary()
-  defp escape_key(text), do: String.replace(text, [",", "=", " "], &("\\" <> &1))
 
   @spec v2_write_result([{integer(), term()}]) :: InfluxElixir.Client.write_result()
   defp v2_write_result(failures) do

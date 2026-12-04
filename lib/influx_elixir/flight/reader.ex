@@ -64,6 +64,7 @@ defmodule InfluxElixir.Flight.Reader do
 
   import Bitwise
 
+  alias InfluxElixir.Client.Local.{Durations, SQLCast}
   alias InfluxElixir.Flight.FlatBuffer, as: FB
   alias InfluxElixir.Flight.Proto.FlightData
   alias InfluxElixir.Query.ResponseParser
@@ -888,13 +889,7 @@ defmodule InfluxElixir.Flight.Reader do
   # (`1.23456789012345664`), as the JSON decoder reads HTTP's, so it is rounded once.
   @spec scale_decimal(integer(), integer()) :: number()
   defp scale_decimal(v, scale) when scale <= 0, do: v * Integer.pow(10, -scale)
-
-  defp scale_decimal(v, scale) do
-    sign = if v < 0, do: "-", else: ""
-    digits = v |> abs() |> Integer.to_string() |> String.pad_leading(scale + 1, "0")
-    {whole, fraction} = String.split_at(digits, -scale)
-    String.to_float(sign <> whole <> "." <> fraction)
-  end
+  defp scale_decimal(v, scale), do: v |> SQLCast.decimal_text(scale) |> String.to_float()
 
   # InfluxDB 3's HTTP rendering of a Duration (verified): `P0D` for zero,
   # else `[-]PT<seconds>[.<fraction>]S` with the fraction's trailing zeros
@@ -909,15 +904,8 @@ defmodule InfluxElixir.Flight.Reader do
 
     fraction =
       case rem(ns, 1_000_000_000) do
-        0 ->
-          ""
-
-        frac ->
-          "." <>
-            (frac
-             |> Integer.to_string()
-             |> String.pad_leading(9, "0")
-             |> String.trim_trailing("0"))
+        0 -> ""
+        frac -> "." <> (frac |> Durations.pad(9) |> String.trim_trailing("0"))
       end
 
     "PT#{seconds}#{fraction}S"

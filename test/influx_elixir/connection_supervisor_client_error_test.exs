@@ -135,4 +135,13 @@ defmodule InfluxElixir.ConnectionSupervisorClientErrorTest do
       assert Connection.get(name) === {:error, :not_found}
     end
   end
+
+  describe "InfluxElixir.client/0 fallback" do
+    test "falls back to Client.HTTP when :client is nil or not a module atom" do
+      for invalid <- [nil, true, false, "Local", 123] do
+        Application.put_env(:influx_elixir, :client, invalid)
+        assert InfluxElixir.client() === InfluxElixir.Client.HTTP
+      end
+    end
+  end
 end

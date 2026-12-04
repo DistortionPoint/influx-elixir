@@ -24,9 +24,7 @@ defmodule InfluxElixir.Client.Local.SQLShow do
 
   alias InfluxElixir.Client.Local.{SQLError, SQLLiteral, SQLTable}
 
-  @part ~S/(?:[\p{L}\p{N}_$]+|"(?:[^"]|"")+")/
-  @part_regex ~r/[\p{L}\p{N}_$]+|"(?:[^"]|"")+"/u
-  @reference "(?:#{@part}(?:\\.#{@part})*)"
+  @reference SQLTable.reference_pattern()
 
   @show ~r/\A\s*SHOW\s+(?:(TABLES)|COLUMNS\s+(?:FROM|IN)\s+(#{@reference}))\s*\z/iu
 
@@ -46,7 +44,7 @@ defmodule InfluxElixir.Client.Local.SQLShow do
           {:ok, "SELECT * FROM information_schema.tables", nil}
 
         {[_all, "", reference], _no_describe} ->
-          columns(parts(reference), :show)
+          columns(SQLTable.parts(reference), :show)
 
         {nil, [_all, modifier, reference]} ->
           described(modifier, reference)
@@ -64,24 +62,14 @@ defmodule InfluxElixir.Client.Local.SQLShow do
   @spec described(binary(), binary()) ::
           {:ok, binary(), binary() | nil} | {:error, map()} | :nomatch
   defp described("", reference) do
-    raw = raw_parts(reference)
+    raw = SQLTable.raw_parts(reference)
 
     if String.downcase(hd(raw), :ascii) in @modifiers,
       do: :nomatch,
-      else: columns(Enum.map(raw, &normalize_part/1), :describe)
+      else: columns(SQLTable.parts(reference), :describe)
   end
 
-  defp described(_modifier, reference), do: columns(parts(reference), :describe)
-
-  @spec raw_parts(binary()) :: [binary()]
-  defp raw_parts(reference), do: for([part] <- Regex.scan(@part_regex, reference), do: part)
-
-  @spec parts(binary()) :: [binary()]
-  defp parts(reference), do: reference |> raw_parts() |> Enum.map(&normalize_part/1)
-
-  @spec normalize_part(binary()) :: binary()
-  defp normalize_part("\"" <> _rest = quoted), do: SQLLiteral.identifier_name(quoted)
-  defp normalize_part(bare), do: String.downcase(bare, :ascii)
+  defp described(_modifier, reference), do: columns(SQLTable.parts(reference), :describe)
 
   @spec columns([binary()], :show | :describe) ::
           {:ok, binary(), binary() | nil} | {:error, map()}

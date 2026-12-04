@@ -407,12 +407,13 @@ defmodule InfluxElixir.Write.LineProtocol do
     field_key_v2: ~c",=\" "
   ]
 
-  @typep escape_kind ::
-           :name | :measurement | :string | :tag_v2 | :measurement_v2 | :field_key_v2
+  @type escape_kind ::
+          :name | :measurement | :string | :tag_v2 | :measurement_v2 | :field_key_v2
 
   # Most text needs no escape: one byte scan returns it as it is.
+  @doc false
   @spec escape(binary(), escape_kind()) :: binary()
-  defp escape(str, kind) do
+  def escape(str, kind) do
     if clean?(str, kind),
       do: str,
       else: for(<<byte <- str>>, into: "", do: escape_byte(byte, kind))

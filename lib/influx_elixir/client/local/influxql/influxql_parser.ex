@@ -319,13 +319,19 @@ defmodule InfluxElixir.Client.Local.InfluxQLParser do
      unclosed}
   end
 
-  # The slash that closes `=~ /re/` or a regular expression for columns (`SELECT /re/*`) is not
-  # the start of a comment.
+  # The slash that closes `=~ /re/` or a regular expression in `SELECT`, `FROM`, or `GROUP BY`
+  # (`/re/*`) is not the start of a comment.
+  @regex_close Regex.compile!(
+                 InfluxElixir.Client.Local.InfluxQLBlankRegex.blank_pattern(
+                   "(?:[=!]~|" <>
+                     InfluxQLText.regex_context_pattern() <> ")\\s*\\/(?:[^\\/\\\\]|\\\\.)*\\z"
+                 ),
+                 "i"
+               )
+
   @spec regex_closing?({non_neg_integer(), non_neg_integer()}, binary()) :: boolean()
   defp regex_closing?({at, _size}, masked) when at > 0 do
-    binary_part(masked, at, 2) == "/*" and
-      (binary_part(masked, 0, at) =~ ~q/[=!]~\s*\/_*$/ or
-         binary_part(masked, 0, at) =~ ~q/(?:\bSELECT\s+|,\s*|\(\s*)\/(?:[^\/\\]|\\.)*\z/i)
+    binary_part(masked, at, 2) == "/*" and binary_part(masked, 0, at) =~ @regex_close
   end
 
   defp regex_closing?(_comment, _masked), do: false
