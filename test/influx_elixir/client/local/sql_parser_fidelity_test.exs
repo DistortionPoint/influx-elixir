@@ -1097,5 +1097,41 @@ defmodule InfluxElixir.Client.Local.SQLParserFidelityTest do
 
       assert body =~ ~S[Parsing Failure: Nom("FROM m", Char)]
     end
+
+    test "supports InfluxQL measurements containing double quotes and SQL compound column qualifiers on quoted tables" do
+      {:ok, conn} = Local.start(databases: ["test_db"])
+      on_exit(fn -> Local.stop(conn) end)
+
+      now_ns = System.os_time(:nanosecond)
+
+      assert {:ok, :written} =
+               Local.write(
+                 conn,
+                 ~s(a"b,host=s1 v=7i #{now_ns}\na\\ b,host=s1 v=9i #{now_ns}),
+                 database: "test_db",
+                 precision: :nanosecond
+               )
+
+      assert {:ok, [%{"iox::measurement" => ~s(a"b), "v" => 7}]} =
+               Local.query_influxql(
+                 conn,
+                 ~S(SELECT v FROM "a\"b" WHERE v = 7),
+                 database: "test_db"
+               )
+
+      assert {:ok, [%{"iox::measurement" => ~s(a"b), "tagKey" => "host"}]} =
+               Local.query_influxql(
+                 conn,
+                 ~S(SHOW TAG KEYS FROM "a\"b" WHERE v = 7),
+                 database: "test_db"
+               )
+
+      assert {:ok, [%{"a" => 9, "b" => 9, "c" => 9}]} =
+               Local.query_sql(
+                 conn,
+                 ~S(SELECT "a b".v AS a, iox."a b".v AS b, public.iox."a b".v AS c FROM iox."a b"),
+                 database: "test_db"
+               )
+    end
   end
 end

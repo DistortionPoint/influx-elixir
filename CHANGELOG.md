@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **`Client.Local.InfluxQLQuery` interpolated measurement names directly into `SELECT * FROM "#{measurement}"` without escaping double quotes (`SELECT v FROM "a\"b"`, `SHOW TAG KEYS FROM "a\"b" WHERE v = 7`), and `Client.Local.SQLTable.tails/2` and `Client.Local.SQLQualifier.drop_qualifiers/2` did not quote non-plain table names in `iox."<name>"` / `public.iox."<name>"` or anchor quoted qualifiers against a preceding dot (`SELECT "a b".v, iox."a b".v, public.iox."a b".v FROM iox."a b"`).**
+  `InfluxQLQuery.show_points/4` and `InfluxQLQuery.influxql_rows/7` now quote measurement names via `SQLLiteral.quote_identifier/1` so embedded `"` characters are doubled in generated SQL, `SQLTable.tails/2` quotes table names that require quotes (`not SQLIdentifiers.plain_word?(name) or SQLIdentifiers.keyword?(name)`) via `SQLLiteral.quote_identifier/1` in `schema <> "." <> part` and `"public." <> schema <> "." <> part`, and `SQLQualifier` guards empty qualifier lists, anchors quoted qualifiers with `(?<![\w."])` so `"a b".` is not matched inside `iox."a b".v` or `other."a b".v`, and normalizes multi-part qualifier tokens via `SQLQualifier.table_name/1` in `written_with/2`.
+
+### Changed
+- **Consolidated duplicate helpers across `Flight.Reader` and `Client.Local` (`SQLDmlName`, `SQLDmlOperand`, `SQLDmlPlan`, `SQLEval`, `SQLIdentifiers`, and `SQLTable`).**
+  Exposed `SQLIdentifiers.plain_word?/1` for reuse in `SQLTable.tails/2`, removed `SQLDmlName.quote_always/1` in favor of `SQLLiteral.quote_identifier/1` across `SQLDmlName`, `SQLDmlOperand`, and `SQLDmlPlan`, removed `SQLEval.unsigned/1` in favor of `SQLNumber.to_unsigned/1`, and extracted `Flight.Reader.unix_datetime/2` for reuse across `Date64` and `Timestamp` column decoding.
+
 ## [0.1.78] - 2026-12-04
 
 ### Fixed

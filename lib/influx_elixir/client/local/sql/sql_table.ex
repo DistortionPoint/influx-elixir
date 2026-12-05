@@ -15,7 +15,7 @@ defmodule InfluxElixir.Client.Local.SQLTable do
   # qualifier; the name a query prints for a column it does not name (`count(iox.m.v)`) is the
   # one the `FROM` wrote.
 
-  alias InfluxElixir.Client.Local.{SQLError, SQLInformation, SQLLiteral}
+  alias InfluxElixir.Client.Local.{SQLError, SQLIdentifiers, SQLInformation, SQLLiteral}
 
   @catalog "public"
   @engine_schemas ["system", "information_schema"]
@@ -292,7 +292,14 @@ defmodule InfluxElixir.Client.Local.SQLTable do
 
   # `name`, `iox.name` and `public.iox.name`: the tails of the full name.
   @spec tails(binary(), binary()) :: [binary()]
-  defp tails(schema, name), do: [name, schema <> "." <> name, "public." <> schema <> "." <> name]
+  defp tails(schema, name) do
+    part =
+      if SQLIdentifiers.plain_word?(name) and not SQLIdentifiers.keyword?(name),
+        do: name,
+        else: SQLLiteral.quote_identifier(name)
+
+    [name, schema <> "." <> part, "public." <> schema <> "." <> part]
+  end
 
   @doc "The qualifiers, besides the one written, that a table reference's columns may carry."
   @spec qualifiers(binary()) :: [binary()]

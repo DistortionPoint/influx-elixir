@@ -22,6 +22,7 @@ defmodule InfluxElixir.Client.Local.InfluxQLQuery do
     Scope,
     SQLError,
     SQLExecutor,
+    SQLLiteral,
     SQLParser,
     Store
   }
@@ -522,7 +523,9 @@ defmodule InfluxElixir.Client.Local.InfluxQLQuery do
     types = field_types(table, database, measurement)
 
     with {:ok, plan} <- show_plan(spec, tags, types) do
-      sql = ~s|SELECT * FROM "#{measurement}" WHERE | <> plan.condition
+      sql =
+        "SELECT * FROM " <>
+          SQLLiteral.quote_identifier(measurement) <> " WHERE " <> plan.condition
 
       case run_influxql_sql(table, database, sql, plan.tags, plan.checks) do
         {:ok, points} -> {:ok, points}
@@ -779,7 +782,9 @@ defmodule InfluxElixir.Client.Local.InfluxQLQuery do
     # ORDER BY time sorts on the stored nanoseconds; rows carry microsecond
     # DateTimes, so sorting those alone would tie sub-microsecond points.
     # InfluxQL shapes the rows in that order and sorts nothing again.
-    sql = ~s|SELECT * FROM "#{query.measurement}"| <> plan.where <> " ORDER BY time"
+    sql =
+      "SELECT * FROM " <>
+        SQLLiteral.quote_identifier(query.measurement) <> plan.where <> " ORDER BY time"
 
     table
     |> run_influxql_sql(database, sql, plan.tags, plan.checks, plan.prune)

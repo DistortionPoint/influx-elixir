@@ -874,8 +874,7 @@ defmodule InfluxElixir.Flight.Reader do
   # Date64 is milliseconds. HTTP renders it as a datetime without a zone
   # (`1970-01-02T00:00:00.500`), which `ResponseParser` reads as a `DateTime`.
   defp decode_fixed_kind({:date, :millisecond}, data) do
-    for <<ms::little-signed-64 <- data>>,
-      do: ms |> DateTime.from_unix!(:millisecond) |> ResponseParser.microsecond_precision()
+    for <<ms::little-signed-64 <- data>>, do: unix_datetime(ms, :millisecond)
   end
 
   defp decode_fixed_kind({:decimal, scale, bytes}, data) do
@@ -916,18 +915,20 @@ defmodule InfluxElixir.Flight.Reader do
   # Flight or HTTP (where ResponseParser converts the RFC3339 string).
   @spec to_datetimes([term()], column_schema()) :: [term()]
   defp to_datetimes(values, %{type_id: @type_timestamp, unit: unit}) do
-    Enum.map(values, fn
-      nil ->
-        nil
+    unit = unit || :nanosecond
 
-      value ->
-        value
-        |> DateTime.from_unix!(unit || :nanosecond)
-        |> ResponseParser.microsecond_precision()
+    Enum.map(values, fn
+      nil -> nil
+      value -> unix_datetime(value, unit)
     end)
   end
 
   defp to_datetimes(values, _column), do: values
+
+  @spec unix_datetime(integer(), System.time_unit()) :: DateTime.t()
+  defp unix_datetime(value, unit) do
+    value |> DateTime.from_unix!(unit) |> ResponseParser.microsecond_precision()
+  end
 
   @spec decode_column(non_neg_integer(), list(), binary(), non_neg_integer()) ::
           [term()]

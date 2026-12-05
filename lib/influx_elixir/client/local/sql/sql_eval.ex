@@ -37,7 +37,7 @@ defmodule InfluxElixir.Client.Local.SQLEval do
   @doc "The expression's value for the point."
   @spec eval(SQLExpr.t(), SQLRow.point()) :: value()
   def eval({:field, name}, point), do: SQLRow.column_value(point, name)
-  def eval({:uint_col, name}, point), do: unsigned(SQLRow.column_value(point, name))
+  def eval({:uint_col, name}, point), do: SQLNumber.to_unsigned(SQLRow.column_value(point, name))
   def eval({:lit, value}, _point), do: value
   def eval({:uint, value}, _point), do: {:u, value}
   def eval({:cast, inner, type}, point), do: SQLCast.cast(eval(inner, point), type)
@@ -313,9 +313,6 @@ defmodule InfluxElixir.Client.Local.SQLEval do
   defp admits?({:u, _value}, literals), do: Enum.all?(literals, &(&1 >= 0))
   defp admits?({:int, bits, _value}, literals), do: Enum.all?(literals, &SQLCast.fits?(&1, bits))
   defp admits?(_other, _literals), do: false
-
-  @spec unsigned(term()) :: term()
-  defp unsigned(value), do: SQLNumber.to_unsigned(value)
 
   # An argument of `log` in the form the optimizer compares it in.
   @spec log_form(SQLExpr.t()) :: SQLExpr.t()

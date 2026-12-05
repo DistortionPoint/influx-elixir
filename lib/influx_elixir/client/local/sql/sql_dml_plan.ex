@@ -10,7 +10,7 @@ defmodule InfluxElixir.Client.Local.SQLDmlPlan do
 
   alias InfluxElixir.Client.Local.{
     LineProtocolNumber,
-    SQLDmlName,
+    SQLLiteral,
     SQLParser,
     SQLPlan,
     SQLSyntax,
@@ -60,5 +60,5 @@ defmodule InfluxElixir.Client.Local.SQLDmlPlan do
 
   @spec from(binary() | nil) :: binary()
   defp from(nil), do: ""
-  defp from(measurement), do: " FROM " <> SQLDmlName.quote_always(measurement)
+  defp from(measurement), do: " FROM " <> SQLLiteral.quote_identifier(measurement)
 end

@@ -292,11 +292,10 @@ defmodule InfluxElixir.Client.Local.SQLIdentifiers do
       else: [?", name, ?"]
   end
 
-  # Whether the name is one word: a start, then characters that go on a word (the same tables
-  # that read a word in a text).
+  @doc "Whether `name` is a single identifier word (a `word_start?/1` followed by `word_char?/1` characters)."
   @spec plain_word?(binary()) :: boolean()
-  defp plain_word?(<<first::utf8, rest::binary>>),
+  def plain_word?(<<first::utf8, rest::binary>>),
     do: word_start?(first) and span_length(rest) == byte_size(rest)
 
-  defp plain_word?(_name), do: false
+  def plain_word?(_name), do: false
 end

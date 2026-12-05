@@ -79,12 +79,10 @@ defmodule InfluxElixir.Client.Local.SQLDmlName do
   @doc "A name as the engine prints it."
   @spec quote_ident(binary()) :: binary()
   def quote_ident(name) do
-    if Regex.match?(~r/\A[a-z_][a-z0-9_]*\z/, name), do: name, else: quote_always(name)
+    if Regex.match?(~r/\A[a-z_][a-z0-9_]*\z/, name),
+      do: name,
+      else: SQLLiteral.quote_identifier(name)
   end
-
-  @doc "A name in double quotes."
-  @spec quote_always(binary()) :: binary()
-  def quote_always(name), do: SQLLiteral.quote_identifier(name)
 
   @doc "A name written in a statement (its text and whether it was quoted), as printed."
   @spec quote_name({binary(), boolean()} | binary()) :: binary()
@@ -118,7 +116,7 @@ defmodule InfluxElixir.Client.Local.SQLDmlName do
   """
   @spec case_hint(binary(), [binary()]) :: map()
   def case_hint(name, columns) do
-    printed = quote_always(name)
+    printed = SQLLiteral.quote_identifier(name)
 
     %{
       status: 500,

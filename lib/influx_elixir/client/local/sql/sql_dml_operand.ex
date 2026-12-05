@@ -39,6 +39,7 @@ defmodule InfluxElixir.Client.Local.SQLDmlOperand do
     SQLError,
     SQLFunctions,
     SQLLimits,
+    SQLLiteral,
     SQLNumber,
     SQLPredicate
   }
@@ -1128,7 +1129,7 @@ defmodule InfluxElixir.Client.Local.SQLDmlOperand do
   end
 
   @spec field_text([SQLDmlExpr.name()]) :: binary()
-  defp field_text(parts), do: parts |> SQLDmlExpr.last_name() |> SQLDmlName.quote_always()
+  defp field_text(parts), do: parts |> SQLDmlExpr.last_name() |> SQLLiteral.quote_identifier()
 
   # The operand with each node the planner does not type through replaced by a stand-in of its
   # type, and the operands it holds that are typed anyway, to be planned on their own first.

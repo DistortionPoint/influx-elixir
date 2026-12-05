@@ -168,7 +168,15 @@ defmodule InfluxElixir.Client.Local.SQLQualifier do
   @spec drop_qualifiers(binary(), [binary()]) ::
           {binary(), %{binary() => binary()}, zones()}
   defp drop_qualifiers(sql, qualifiers) do
-    qualifiers = Enum.reject(qualifiers, &(&1 == ""))
+    case Enum.reject(qualifiers, &(&1 == "")) do
+      [] -> {sql, %{}, %{}}
+      qualifiers -> do_drop_qualifiers(sql, qualifiers)
+    end
+  end
+
+  @spec do_drop_qualifiers(binary(), [binary()]) ::
+          {binary(), %{binary() => binary()}, zones()}
+  defp do_drop_qualifiers(sql, qualifiers) do
     names = qualifiers |> Enum.map_join("|", &Regex.escape/1)
 
     quoted =
@@ -178,7 +186,7 @@ defmodule InfluxElixir.Client.Local.SQLQualifier do
     # name the double does not match.
     pattern =
       case Regex.compile(
-             ~s{'(?:[^']|'')*'|(?:#{quoted})\\.(?=[\\w"])|"(?:[^"]|"")*"|(?<![\\w."])(?:#{names})\\.(?=[\\w"])},
+             ~s{'(?:[^']|'')*'|(?<![\\w."])(?:#{quoted})\\.(?=[\\w"])|"(?:[^"]|"")*"|(?<![\\w."])(?:#{names})\\.(?=[\\w"])},
              "u"
            ) do
         {:ok, pattern} -> pattern
@@ -275,7 +283,7 @@ defmodule InfluxElixir.Client.Local.SQLQualifier do
   # `[{column, qualifier}]` for the column that follows a qualifier.
   @spec written_with(binary(), binary()) :: [{binary(), binary()}]
   defp written_with(token, rest) do
-    qualifier = token |> String.trim_trailing(".") |> SQLLiteral.unquoted()
+    qualifier = token |> String.trim_trailing(".") |> table_name()
 
     case Regex.run(~r/\A(?:("(?:[^"]|"")*")|(\w+))/u, rest) do
       [_full, column] -> [{SQLLiteral.unquoted(column), qualifier}]
