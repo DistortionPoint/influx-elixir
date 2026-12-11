@@ -679,13 +679,15 @@ defmodule InfluxElixir.Client.Local.SQLSchema do
   end
 
   @spec resolve_ordinal(term(), [binary()]) :: {:ok, term()} | {:error, map()}
-  defp resolve_ordinal(target, columns) when is_binary(target) do
+  defp resolve_ordinal({:position, target}, columns) do
     case SQLClauses.order_position(target, length(columns)) do
       {:ok, position} -> {:ok, Enum.at(columns, position - 1)}
       :not_positional -> {:ok, target}
       {:error, _reason} = error -> error
     end
   end
+
+  defp resolve_ordinal(target, _columns) when is_binary(target), do: {:ok, target}
 
   # A number with a fraction or an exponent reads as an expression, and is
   # taken for a position all the same (a sign makes it an expression).

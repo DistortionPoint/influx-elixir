@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **`Client.Local.SQLClauses.order_target/1` unwrapped both unquoted integer ordinals (`ORDER BY 2`) and double-quoted identifiers starting with a digit or dot (`ORDER BY "99"`, `SELECT v AS "99" FROM m ORDER BY 1`, `SELECT * FROM m ORDER BY "2"`, `ORDER BY ".a"`) to plain binaries that `SQLClauses.position_term?/1` treated as positional ordinals, `Client.Local.SQLClauses.group_item/1` used `SQLLiteral.name_token?/1` instead of `SQLLiteral.column_token?/1`, `Client.Local.InfluxQLParser` rejected escaped double quotes (`\"`) inside double-quoted `SELECT` columns, function arguments, and `AS` aliases (`SELECT "a\"b", v AS "c\"d", mean("a\"b") AS "e\"f", count(distinct("a\"b")) AS "g\"h", v + 1 AS "i\"j", /v/ AS "k\"l" FROM m`), and `Client.Local.InfluxQLExpr.tokenize/2` did not unescape single-quoted string literals (`'a\'b'`) before formatting planning errors.**
+  `SQLClauses.order_target/1` now checks `SQLLiteral.column_token?/1` first and wraps unquoted integer ordinals in `{:position, target}` across `SQLClauses`, `SQLExecutor`, `SQLParser`, `SQLPrune`, and `SQLSchema` so double-quoted numeric or dot-prefixed column and alias names are never confused with positional ordinals, `SQLClauses.group_item/1` uses `SQLLiteral.column_token?/1`, `InfluxQLParser` matches `"(?:[^"\\]|\\.)+"` across `@function`, `@literal`, `@count_distinct`, `@column`, `parse_item/1`, and `expression_item/1`, and `InfluxQLExpr.tokenize/2` unescapes single-quoted string literals via `InfluxQLText.unescape/1`.
+
 ## [0.1.79] - 2026-12-08
 
 ### Fixed

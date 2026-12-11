@@ -31,8 +31,8 @@ defmodule InfluxElixir.Client.Local.SQLClauses do
   @typedoc "`:asc` / `:desc` (nulls last / first), or a direction with explicit NULLS placement."
   @type direction :: :asc | :desc | {:asc | :desc, :nulls_first | :nulls_last}
 
-  @typedoc "`ORDER BY` terms in order; a target is `time`, a column, an output alias or an expression."
-  @type order_by :: [{binary() | {:expr, SQLExpr.t()}, direction()}]
+  @typedoc "`ORDER BY` terms in order; a target is `time`, a column, an output alias, a position or an expression."
+  @type order_by :: [{binary() | {:position, binary()} | {:expr, SQLExpr.t()}, direction()}]
 
   require SQLLimits
 
@@ -230,7 +230,7 @@ defmodule InfluxElixir.Client.Local.SQLClauses do
   and the count (a pass over every row for `SELECT *`) need not be taken.
   """
   @spec position_term?(term()) :: boolean()
-  def position_term?(target) when is_binary(target), do: Regex.match?(~r/\A[0-9.]/, target)
+  def position_term?({:position, _target}), do: true
   def position_term?({:expr, {:lit, _value}}), do: true
   def position_term?(_term), do: false
 
@@ -239,6 +239,8 @@ defmodule InfluxElixir.Client.Local.SQLClauses do
   names none, or `nil` for any other term. A number with a fraction reads as an expression.
   """
   @spec position_error(term(), non_neg_integer()) :: SQLError.t() | nil
+  def position_error({:position, target}, count), do: position_error(target, count)
+
   def position_error(target, count) when is_binary(target) do
     case order_position(target, count) do
       {:error, error} -> error
@@ -404,7 +406,7 @@ defmodule InfluxElixir.Client.Local.SQLClauses do
 
   @spec group_item(binary()) :: {:ok, binary() | {:expr, SQLExpr.t()}} | {:error, SQLError.t()}
   defp group_item(item) do
-    if SQLLiteral.name_token?(item) do
+    if SQLLiteral.column_token?(item) do
       {:ok, SQLSelect.name(item)}
     else
       case SQLExpr.parse(item) do
@@ -500,7 +502,8 @@ defmodule InfluxElixir.Client.Local.SQLClauses do
     end
   end
 
-  @spec parse_order_term(binary()) :: {binary() | {:expr, SQLExpr.t()}, direction()}
+  @spec parse_order_term(binary()) ::
+          {binary() | {:position, binary()} | {:expr, SQLExpr.t()}, direction()}
   # `[ASC|DESC] [NULLS FIRST|LAST]`. Without NULLS, DataFusion puts nulls
   # last ascending and first descending (verified); the direction then
   # stays a bare atom and the executor applies that default.
@@ -521,11 +524,13 @@ defmodule InfluxElixir.Client.Local.SQLClauses do
     {direction_atom(direction), nulls_atom}
   end
 
-  @spec order_target(binary()) :: binary() | {:expr, SQLExpr.t()}
+  @spec order_target(binary()) :: binary() | {:position, binary()} | {:expr, SQLExpr.t()}
   defp order_target(target) do
-    if String.upcase(target) not in ~w(NULL TRUE FALSE) and SQLLiteral.name_token?(target),
-      do: SQLLiteral.unquoted(target),
-      else: order_expression(target)
+    cond do
+      SQLLiteral.column_token?(target) -> SQLLiteral.unquoted(target)
+      Regex.match?(~r/\A[0-9]+\z/, target) -> {:position, target}
+      true -> order_expression(target)
+    end
   end
 
   @spec order_expression(binary()) :: {:expr, SQLExpr.t()}

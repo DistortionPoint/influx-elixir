@@ -58,10 +58,11 @@ defmodule InfluxElixir.Client.Local.InfluxQLParser do
             "is"
           )
 
-  @function ~q/^(?<fn>[A-Za-z_]\w*)\s*\(\s*(?<arg>\*|"[^"]+"|'(?:[^'\\]|\\.)*'|[+-]?[\w.]+)\s*\)(?:\s+AS\s+(?<alias>"[^"]+"|\w+))?$/is
-  @literal ~q/^(?:'(?:[^'\\]|\\.)*'|[+-]?(?:\d+\.\d+|\.\d+|\d+)|(?:\d+(?:ns|ms|u|µ|s|m|h|d|w))+|true|false)(?:\s+AS\s+(?:"[^"]+"|\w+))?$/isu
-  @count_distinct ~q/^count\s*\(\s*distinct(?:\s*\(\s*(?<arg>"[^"]+"|[A-Za-z_][\w.]*)\s*\)|\s+(?<bare>"[^"]+"|[A-Za-z_][\w.]*))\s*\)(?:\s+AS\s+(?<alias>"[^"]+"|\w+))?$/is
-  @column ~q/^(?<col>"[^"]+"|[\w.]+)(?:\s+AS\s+(?<alias>"[^"]+"|\w+))?$/is
+  @quoted_ident ~S{"(?:[^"\\]|\\.)+"}
+  @function ~q/^(?<fn>[A-Za-z_]\w*)\s*\(\s*(?<arg>\*|#{@quoted_ident}|'(?:[^'\\]|\\.)*'|[+-]?[\w.]+)\s*\)(?:\s+AS\s+(?<alias>#{@quoted_ident}|\w+))?$/is
+  @literal ~q/^(?:'(?:[^'\\]|\\.)*'|[+-]?(?:\d+\.\d+|\.\d+|\d+)|(?:\d+(?:ns|ms|u|µ|s|m|h|d|w))+|true|false)(?:\s+AS\s+(?:#{@quoted_ident}|\w+))?$/isu
+  @count_distinct ~q/^count\s*\(\s*distinct(?:\s*\(\s*(?<arg>#{@quoted_ident}|[A-Za-z_][\w.]*)\s*\)|\s+(?<bare>#{@quoted_ident}|[A-Za-z_][\w.]*))\s*\)(?:\s+AS\s+(?<alias>#{@quoted_ident}|\w+))?$/is
+  @column ~q/^(?<col>#{@quoted_ident}|[\w.]+)(?:\s+AS\s+(?<alias>#{@quoted_ident}|\w+))?$/is
 
   @doc """
   Parses an InfluxQL `SELECT`. Returns `{:error, message}` for syntax the
@@ -565,7 +566,7 @@ defmodule InfluxElixir.Client.Local.InfluxQLParser do
   end
 
   defp parse_item("/" <> _rest = text) do
-    case Regex.run(~q/^\/((?:[^\/\\]|\\.)+)\/(?:\s*AS\s+(?:"[^"]+"|\w+))?$/is, text) do
+    case Regex.run(~q/^\/((?:[^\/\\]|\\.)+)\/(?:\s*AS\s+(?:#{@quoted_ident}|\w+))?$/is, text) do
       [_all, source] -> {:ok, {:wild_column, {:regex, InfluxQLRegex.unescape_slashes(source)}}}
       nil -> unsupported_item(text, "a regular expression column in that shape")
     end
@@ -596,7 +597,10 @@ defmodule InfluxElixir.Client.Local.InfluxQLParser do
   # Arithmetic over fields and aggregates, with its alias.
   @spec expression_item(binary()) :: {:ok, InfluxQL.item()} | {:error, binary()}
   defp expression_item(text) do
-    case Regex.named_captures(~q/^(?<body>.+?)(?:\s+AS\s+(?<alias>"[^"]+"|\w+))?$/is, text) do
+    case Regex.named_captures(
+           ~q/^(?<body>.+?)(?:\s+AS\s+(?<alias>#{@quoted_ident}|\w+))?$/is,
+           text
+         ) do
       %{"body" => body, "alias" => alias} -> expression(InfluxQLExpr.parse(body), alias, text)
       nil -> unsupported_item(text, "an item with an alias in that shape")
     end

@@ -610,11 +610,14 @@ defmodule InfluxElixir.Client.Local.SQLParser do
     end
   end
 
-  @spec unselected_columns({binary() | {:expr, expr()}, direction()}, [binary()]) ::
-          [SQLExpr.column_ref()]
+  @spec unselected_columns(
+          {binary() | {:position, binary()} | {:expr, expr()}, direction()},
+          [binary()]
+        ) :: [SQLExpr.column_ref()]
+  defp unselected_columns({{:position, _target}, _direction}, _columns), do: []
+
   defp unselected_columns({target, _direction}, columns) when is_binary(target),
-    do:
-      if(target in columns or SQLClauses.position_error(target, 0) != nil, do: [], else: [target])
+    do: if(target in columns, do: [], else: [target])
 
   # A column written with its relation is no name of the select list: if the relation is the
   # table's it was read as the column itself, and if it is not it is the schema error, which
@@ -625,7 +628,8 @@ defmodule InfluxElixir.Client.Local.SQLParser do
   defp unselected_columns({{:expr, expr}, _direction}, columns),
     do: expr |> SQLExpr.columns() |> Enum.reject(&(&1 in columns))
 
-  @spec readable_expression?({binary() | {:expr, expr()}, direction()}) :: boolean()
+  @spec readable_expression?({binary() | {:position, binary()} | {:expr, expr()}, direction()}) ::
+          boolean()
   defp readable_expression?({{:expr, expr}, _direction}), do: elem(expr, 0) != :unreadable
   defp readable_expression?({_column, _direction}), do: false
 

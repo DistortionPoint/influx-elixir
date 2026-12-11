@@ -142,8 +142,14 @@ defmodule InfluxElixir.Client.Local.InfluxQLExpr do
 
   defp tokenize(<<?', _rest::binary>> = text, acc) do
     case Regex.run(~r/^'((?:[^'\\]|\\.)*)'/s, text) do
-      [all, content] -> tokenize(InfluxQLLex.rest_after(text, all), [{:str, content} | acc])
-      nil -> :error
+      [all, content] ->
+        tokenize(
+          InfluxQLLex.rest_after(text, all),
+          [{:str, InfluxQLText.unescape(content)} | acc]
+        )
+
+      nil ->
+        :error
     end
   end
 

@@ -583,6 +583,7 @@ defmodule InfluxElixir.Client.Local.SQLExecutor do
       end)
       |> Enum.reject(fn
         {{:expr, expr}, _direction} -> SQLExpr.constant?(expr)
+        {{:position, _target}, _direction} -> true
         _column -> false
       end)
 

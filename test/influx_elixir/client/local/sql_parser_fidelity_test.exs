@@ -1133,5 +1133,106 @@ defmodule InfluxElixir.Client.Local.SQLParserFidelityTest do
                  database: "test_db"
                )
     end
+
+    test "distinguishes double-quoted numeric/dot-prefixed ORDER BY columns from ordinals and unescapes InfluxQL select quotes" do
+      {:ok, conn} = Local.start(databases: ["test_db"])
+      on_exit(fn -> Local.stop(conn) end)
+
+      assert {:ok, :written} =
+               Local.write(
+                 conn,
+                 ~S(m,host=a v=20i,99=2i,.a=5i,a"b=10i 1704067200000000000) <>
+                   "\n" <>
+                   ~S(m,host=b v=10i,99=1i,.a=3i,a"b=20i 1704067201000000000),
+                 database: "test_db",
+                 precision: :nanosecond
+               )
+
+      assert {:ok, [%{"99" => 10}, %{"99" => 20}]} =
+               Local.query_sql(
+                 conn,
+                 ~S(SELECT v AS "99" FROM m ORDER BY 1 ASC),
+                 database: "test_db"
+               )
+
+      assert {:ok, [%{"99" => 10}, %{"99" => 20}]} =
+               Local.query_sql(
+                 conn,
+                 ~S(SELECT v AS "99" FROM m ORDER BY "99" ASC),
+                 database: "test_db"
+               )
+
+      assert {:ok, [%{"99" => 1, ".a" => 3}, %{"99" => 2, ".a" => 5}]} =
+               Local.query_sql(
+                 conn,
+                 ~S(SELECT "99", ".a" FROM m ORDER BY "99" ASC, ".a" ASC),
+                 database: "test_db"
+               )
+
+      assert {:error, %{status: 500, body: missing_err}} =
+               Local.query_sql(
+                 conn,
+                 ~S(SELECT * FROM m ORDER BY "2"),
+                 database: "test_db"
+               )
+
+      assert missing_err =~ ~S(No field named "2")
+
+      assert {:error, %{status: 400, body: distinct_err}} =
+               Local.query_sql(
+                 conn,
+                 ~S(SELECT DISTINCT v FROM m ORDER BY "99"),
+                 database: "test_db"
+               )
+
+      assert distinct_err =~
+               ~S(For SELECT DISTINCT, ORDER BY expressions m."99" must appear in select list)
+
+      assert {:ok,
+              [
+                %{
+                  "a\"b" => 10,
+                  "c\"d" => 20,
+                  "i\"j" => 21,
+                  "v" => 20
+                },
+                %{
+                  "a\"b" => 20,
+                  "c\"d" => 10,
+                  "i\"j" => 11,
+                  "v" => 10
+                }
+              ]} =
+               Local.query_influxql(
+                 conn,
+                 ~S[SELECT "a\"b", v AS "c\"d", v + 1 AS "i\"j", /v/ AS "k\"l" FROM m],
+                 database: "test_db"
+               )
+
+      assert {:ok, [%{"e\"f" => 15.0, "g\"h" => 2}]} =
+               Local.query_influxql(
+                 conn,
+                 ~S[SELECT mean("a\"b") AS "e\"f", count(distinct("a\"b")) AS "g\"h" FROM m],
+                 database: "test_db"
+               )
+
+      assert {:error, %{status: 400, body: top_err}} =
+               Local.query_influxql(
+                 conn,
+                 ~S[SELECT top(v, 'a\'b') FROM m],
+                 database: "test_db"
+               )
+
+      assert top_err =~ ~S|got Literal(String("a'b"))|
+
+      assert {:error, %{status: 400, body: pct_err}} =
+               Local.query_influxql(
+                 conn,
+                 ~S[SELECT percentile(*, 'a\'b') FROM m],
+                 database: "test_db"
+               )
+
+      assert pct_err =~ ~S|got Literal(String("a'b"))|
+    end
   end
 end

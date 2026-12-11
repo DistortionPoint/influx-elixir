@@ -239,6 +239,7 @@ defmodule InfluxElixir.Client.Local.SQLPrune do
       Enum.flat_map(query.order_by, fn
         {{:expr, expr}, _direction} -> Enum.filter(SQLExpr.columns(expr), &is_binary/1)
         {name, _direction} when is_binary(name) -> [name]
+        {{:position, _target}, _direction} -> []
       end)
     end
   end
