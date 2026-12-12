@@ -17,6 +17,7 @@ defmodule InfluxElixir.Client.Local.SQLQuery do
     SQLIdentifiers,
     SQLInformation,
     SQLLexer,
+    SQLMask,
     SQLParser,
     SQLQualifier,
     SQLRewrite,
@@ -454,8 +455,8 @@ defmodule InfluxElixir.Client.Local.SQLQuery do
         with {:ok, {stripped, _qualifier, _qualified, _zones}} <-
                SQLQualifier.strip(normalized, nil),
              [_full, measurement_raw, rest] <-
-               Regex.run(
-                 ~r/^(?i)DELETE\s+FROM\s+("(?:[^"]|"")+"(?!\.)|(?:[^\s\\;]|\\.)+)(.*)$/s,
+               SQLMask.run(
+                 ~r/^(?i)DELETE\s+FROM\s+("[^"]+"(?!\.)|(?:[^\s\\;]|\\.)+)(.*)$/su,
                  stripped
                ) do
           execute_delete(table, database, measurement_raw, rest)
@@ -469,13 +470,14 @@ defmodule InfluxElixir.Client.Local.SQLQuery do
   @spec execute_delete(Store.t(), binary(), binary(), binary()) ::
           {:ok, map()} | {:error, term()}
   defp execute_delete(table, database, measurement_raw, rest) do
-    {measurement, _table_error} = SQLQualifier.resolve_table(measurement_raw)
-
-    with {:ok, where} <- SQLParser.parse_where(rest) do
+    with {measurement, nil} <- SQLQualifier.resolve_table(measurement_raw),
+         {:ok, where} <- SQLParser.parse_where(rest) do
       count =
         Store.delete_points(table, database, measurement, &SQLExecutor.matches_all?(&1, where))
 
       {:ok, %{"rows_affected" => count}}
+    else
+      {_source, %{} = error} -> {:error, error}
     end
   catch
     # A `WHERE` that is no boolean is found per point, as in a query.

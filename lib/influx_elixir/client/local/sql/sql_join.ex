@@ -19,7 +19,7 @@ defmodule InfluxElixir.Client.Local.SQLJoin do
   @type source :: %{points: [point()], columns: [binary()] | nil, pushdown: boolean()}
 
   @typedoc "Fetches a named table or CTE as a source, or the engine's error for it."
-  @type fetch_source :: (binary() -> {:ok, source()} | {:error, term()})
+  @type fetch_source :: (binary() | {:error, term()} -> {:ok, source()} | {:error, term()})
 
   @typep point :: SQLSchema.point()
 

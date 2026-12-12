@@ -565,6 +565,7 @@ defmodule InfluxElixir.Client.Local.SQLExecutor do
   @spec read_tables(SQLParser.parsed_query(), %{binary() => source()}) :: [binary()]
   defp read_tables(query, sources) do
     [query.measurement | List.wrap(query.cross_join && elem(query.cross_join, 0))]
+    |> Enum.filter(&is_binary/1)
     |> Enum.reject(&is_map_key(sources, &1))
   end
 
@@ -629,8 +630,10 @@ defmodule InfluxElixir.Client.Local.SQLExecutor do
     end
   end
 
-  @spec fetch_source(fetch(), binary(), %{binary() => source()}) ::
+  @spec fetch_source(fetch(), binary() | {:error, term()}, %{binary() => source()}) ::
           {:ok, source()} | {:error, term()}
+  defp fetch_source(_fetch, {:error, _reason} = error, _sources), do: error
+
   defp fetch_source(fetch, name, sources) do
     case source(fetch, name, sources) do
       {:ok, source} -> {:ok, source}

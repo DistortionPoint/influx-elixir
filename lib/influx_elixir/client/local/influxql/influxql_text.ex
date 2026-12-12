@@ -129,6 +129,14 @@ defmodule InfluxElixir.Client.Local.InfluxQLText do
       else: quote_ident(name)
   end
 
+  @doc """
+  Formats a database and optional retention policy as the engine names it (`db` for `nil` or
+  `"autogen"`, else `db/<quoted_if_needed(policy)>`).
+  """
+  @spec database_with_policy(binary(), binary() | nil) :: binary()
+  def database_with_policy(database, rp) when rp in [nil, "autogen"], do: database
+  def database_with_policy(database, rp), do: database <> "/" <> quoted_if_needed(rp)
+
   @doc "A name in double quotes, with a backslash, a double quote and a line feed escaped."
   @spec quote_ident(binary()) :: binary()
   def quote_ident(name), do: "\"" <> String.replace(name, ["\\", "\"", "\n"], &escaped/1) <> "\""

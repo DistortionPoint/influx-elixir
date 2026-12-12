@@ -7,7 +7,7 @@ defmodule InfluxElixir.Client.Local.InfluxQLShowClauses do
   # `{:ok, spec, end_of_clause}`, `:none` when the clause is not there, or the
   # engine's parse error. The conditions are `InfluxQLShowCondition`.
 
-  alias InfluxElixir.Client.Local.{InfluxQLShowCondition, SQLLimits}
+  alias InfluxElixir.Client.Local.{InfluxQLShowCondition, InfluxQLText, SQLLimits}
   alias InfluxElixir.Client.Local.InfluxQLShowText, as: Text
 
   require SQLLimits
@@ -59,9 +59,14 @@ defmodule InfluxElixir.Client.Local.InfluxQLShowClauses do
   defp qualified_database(ctx, first, name, after_name, spec) do
     if Text.at_byte(ctx, after_name) == "." do
       case Text.name_at(ctx, after_name + 1) do
-        {:ok, "autogen", to} -> {:ok, %{spec | on: name}, to}
-        {:ok, policy, to} -> {:ok, %{spec | on: name <> "/" <> policy}, to}
-        _no_policy -> Text.error("invalid ON clause, expected wildcard or identifier", first)
+        {:ok, policy, to} ->
+          {:ok, %{spec | on: InfluxQLText.database_with_policy(name, policy)}, to}
+
+        {:error, _reason} = error ->
+          error
+
+        :none ->
+          Text.error("invalid ON clause, expected wildcard or identifier", first)
       end
     else
       {:ok, %{spec | on: name}, after_name}

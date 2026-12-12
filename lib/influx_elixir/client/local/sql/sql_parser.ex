@@ -126,7 +126,7 @@ defmodule InfluxElixir.Client.Local.SQLParser do
           distinct_on: [binary()] | nil,
           projection_columns: [projection()] | nil,
           ctes: [{binary(), parsed_query()}],
-          cross_join: {binary(), [binary()]} | nil,
+          cross_join: {binary() | {:error, SQLError.t()}, [binary()]} | nil,
           qualifier: binary(),
           qualified: %{binary() => binary()},
           qualified_in: SQLQualifier.zones(),
@@ -266,7 +266,7 @@ defmodule InfluxElixir.Client.Local.SQLParser do
           binary(),
           %{binary() => binary()},
           SQLQualifier.zones(),
-          {binary(), [binary()]} | nil
+          {binary() | {:error, SQLError.t()}, [binary()]} | nil
         ) :: {:ok, parsed_query()} | {:error, term()}
   defp parse_stripped(normalised, qualifier, qualified, zones, cross_join) do
     {normalised, on} = SQLDistinctOn.split(normalised)

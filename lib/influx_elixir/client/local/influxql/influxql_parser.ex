@@ -257,8 +257,7 @@ defmodule InfluxElixir.Client.Local.InfluxQLParser do
       else: {:error, {:engine, @single_database}}
   end
 
-  defp database_named([database, rp]) when rp in [nil, "autogen"], do: database
-  defp database_named([database, rp]), do: database <> "/" <> InfluxQLText.quoted_if_needed(rp)
+  defp database_named([database, rp]), do: InfluxQLText.database_with_policy(database, rp)
   defp database_named(_none_or_policy), do: nil
 
   @spec split_at(binary(), non_neg_integer()) :: {binary(), binary()}

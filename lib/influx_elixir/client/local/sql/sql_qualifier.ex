@@ -31,12 +31,14 @@ defmodule InfluxElixir.Client.Local.SQLQualifier do
   Takes the right side of a `CROSS JOIN` out of the text, with the names it is
   known by.
   """
-  @spec split_cross_join(binary()) :: {binary(), {binary(), [binary()]} | nil}
+  @spec split_cross_join(binary()) ::
+          {binary(), {binary() | {:error, SQLError.t()}, [binary()]} | nil}
   def split_cross_join(sql) do
     case Regex.run(@cross_join_pattern, SQLMask.hidden_from(sql), return: :index) do
       [{start, length}, left, table | alias_name] ->
         raw = SQLMask.cut(sql, table)
-        {measurement, _table_error} = resolve_table(raw)
+        {measurement, table_error} = resolve_table(raw)
+        target = if table_error, do: {:error, table_error}, else: measurement
         table_text = table_name(raw)
 
         names =
@@ -46,7 +48,7 @@ defmodule InfluxElixir.Client.Local.SQLQualifier do
           end
 
         tail = binary_part(sql, start + length, byte_size(sql) - start - length)
-        {binary_part(sql, 0, start) <> SQLMask.cut(sql, left) <> tail, {measurement, names}}
+        {binary_part(sql, 0, start) <> SQLMask.cut(sql, left) <> tail, {target, names}}
 
       nil ->
         {sql, nil}
@@ -65,7 +67,7 @@ defmodule InfluxElixir.Client.Local.SQLQualifier do
   name the table is known by, the qualifier each column was written with, and the
   columns written with one in each of the clauses `GROUP BY`, `HAVING` and `ORDER BY`.
   """
-  @spec strip(binary(), {binary(), [binary()]} | nil) ::
+  @spec strip(binary(), {binary() | {:error, SQLError.t()}, [binary()]} | nil) ::
           {:ok, {binary(), binary(), %{binary() => binary()}, zones()}} | {:error, map()}
   def strip(sql, cross_join) do
     {:ok, strip_names(sql, cross_join)}
@@ -81,7 +83,7 @@ defmodule InfluxElixir.Client.Local.SQLQualifier do
     )
   end
 
-  @spec strip_names(binary(), {binary(), [binary()]} | nil) ::
+  @spec strip_names(binary(), {binary() | {:error, SQLError.t()}, [binary()]} | nil) ::
           {binary(), binary(), %{binary() => binary()}, zones()}
   defp strip_names(sql, cross_join) do
     # The joined table is known by its alias when it has one, by its name

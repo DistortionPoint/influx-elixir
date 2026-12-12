@@ -1298,6 +1298,96 @@ defmodule InfluxElixir.Client.Local.SQLParserFidelityTest do
                )
 
       assert pct_err =~ ~S|got Literal(String("a'b"))|
+
+      assert {:error, %{status: 400, body: unterm_rp}} =
+               Local.query_influxql(
+                 conn,
+                 ~S[SHOW MEASUREMENTS ON test_db."rp],
+                 database: "test_db"
+               )
+
+      assert unterm_rp =~ "unterminated string literal"
+
+      assert {:error, %{status: 400, body: esc_rp}} =
+               Local.query_influxql(
+                 conn,
+                 ~S[SHOW MEASUREMENTS ON test_db."r\xp"],
+                 database: "test_db"
+               )
+
+      assert esc_rp =~ "invalid escape sequence"
+
+      assert {:error, %{status: 400, body: mismatch_rp}} =
+               Local.query_influxql(
+                 conn,
+                 ~S[SHOW MEASUREMENTS ON test_db."x y"],
+                 database: "test_db"
+               )
+
+      assert mismatch_rp =~ ~S[query string (test_db/"x y")]
+
+      assert {:error, %{status: 400, body: join_compound_err}} =
+               Local.query_sql(
+                 conn,
+                 "SELECT * FROM m CROSS JOIN a.b.c.d",
+                 database: "test_db"
+               )
+
+      assert join_compound_err =~
+               "Unsupported compound identifier 'a.b.c.d'. Expected 1, 2 or 3 parts, got 4"
+
+      assert {:error, %{status: 400, body: join_schema_err}} =
+               Local.query_sql(
+                 conn,
+                 "SELECT * FROM m CROSS JOIN wrong.b",
+                 database: "test_db"
+               )
+
+      assert join_schema_err =~ "table 'public.wrong.b' not found"
+
+      {:ok, ent} = Local.start(databases: ["ent_db"], profile: :v3_enterprise)
+      on_exit(fn -> Local.stop(ent) end)
+
+      assert {:ok, :written} =
+               Local.write(
+                 ent,
+                 ~S(a\ b,host=a v=5i 1000) <> "\n" <> ~S(a\ b,host=b v=6i 2000),
+                 database: "ent_db",
+                 precision: :nanosecond
+               )
+
+      assert {:ok, %{"rows_affected" => 1}} =
+               Local.execute_sql(
+                 ent,
+                 ~S[DELETE FROM iox."a b" WHERE iox."a b".host = 'a'],
+                 database: "ent_db"
+               )
+
+      assert {:ok, [%{"v" => 6}]} =
+               Local.query_sql(
+                 ent,
+                 ~S[SELECT v FROM iox."a b"],
+                 database: "ent_db"
+               )
+
+      assert {:error, %{status: 400, body: del_compound_err}} =
+               Local.execute_sql(
+                 ent,
+                 "DELETE FROM a.b.c.d",
+                 database: "ent_db"
+               )
+
+      assert del_compound_err =~
+               "Unsupported compound identifier 'a.b.c.d'. Expected 1, 2 or 3 parts, got 4"
+
+      assert {:error, %{status: 400, body: del_schema_err}} =
+               Local.execute_sql(
+                 ent,
+                 "DELETE FROM wrong.iox.m",
+                 database: "ent_db"
+               )
+
+      assert del_schema_err =~ "table 'wrong.iox.m' not found"
     end
   end
 end
