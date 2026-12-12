@@ -115,7 +115,7 @@ defmodule InfluxElixir.Client.Local.SQLSelect do
   def aggregate_query?(sql) do
     masked = SQLMask.mask(sql)
 
-    Regex.match?(~r/(?i)DATE_BIN|\bGROUP\s+BY\b|\bHAVING\b/u, masked) or
+    Regex.match?(~r/(?i)\bDATE_BIN\s*\(|\bGROUP\s+BY\b|\bHAVING\b/u, masked) or
       Regex.match?(@aggregate_call, masked) or Regex.match?(@influxql_call, masked)
   end
 
@@ -180,7 +180,7 @@ defmodule InfluxElixir.Client.Local.SQLSelect do
       {body, alias_name} = split_alias(col)
 
       cond do
-        String.match?(masked, ~r/(?i)DATE_BIN\s*\(/u) ->
+        String.match?(masked, ~r/(?i)\bDATE_BIN\s*\(/u) ->
           parse_date_bin_column(col, body, alias_name, qualifier)
 
         String.match?(masked, ~r/(?i)\b(FIRST_VALUE|LAST_VALUE)\s*\(/u) ->

@@ -256,9 +256,11 @@ defmodule InfluxElixir.Client.Local.SQLTable do
   @spec resolve(binary() | [binary()]) :: resolved()
   def resolve(text) when is_binary(text) do
     parts =
-      if dotted_reference?(text),
-        do: text |> raw_parts() |> Enum.map(&SQLLiteral.unquoted/1),
-        else: String.split(text, ".")
+      cond do
+        dotted_reference?(text) -> text |> raw_parts() |> Enum.map(&SQLLiteral.unquoted/1)
+        SQLLiteral.identifier?(text) -> [SQLLiteral.identifier_name(text)]
+        true -> String.split(text, ".")
+      end
 
     resolve(parts)
   end

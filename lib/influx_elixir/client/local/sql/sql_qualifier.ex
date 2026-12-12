@@ -7,7 +7,14 @@ defmodule InfluxElixir.Client.Local.SQLQualifier do
   # use is recorded: the engine names a column it cannot find as it was written
   # (`t.nosuch`).
 
-  alias InfluxElixir.Client.Local.{LineProtocolParser, SQLError, SQLLiteral, SQLMask, SQLTable}
+  alias InfluxElixir.Client.Local.{
+    LineProtocolParser,
+    SQLError,
+    SQLIdentifiers,
+    SQLLiteral,
+    SQLMask,
+    SQLTable
+  }
 
   @typedoc "The columns a query wrote with a relation, by the clause they stand in."
   @type zones :: %{(:group | :having | :order) => MapSet.t(binary())}
@@ -35,7 +42,7 @@ defmodule InfluxElixir.Client.Local.SQLQualifier do
         names =
           case Enum.map(alias_name, &(sql |> SQLMask.cut(&1) |> SQLLiteral.unquoted())) do
             [alias_text] -> [alias_text]
-            [] -> (table_qualifiers(raw, table_text) -- [table_text]) ++ [table_text]
+            [] -> (SQLTable.qualifiers(raw) -- [table_text]) ++ [table_text]
           end
 
         tail = binary_part(sql, start + length, byte_size(sql) - start - length)
@@ -104,22 +111,13 @@ defmodule InfluxElixir.Client.Local.SQLQualifier do
       [_full, _from_clause, table] ->
         raw = SQLMask.cut(sql, table)
         table_text = table_name(raw)
-        also = table_qualifiers(raw, table_text)
+        also = SQLTable.qualifiers(raw)
         {text, qualified, zones} = drop_qualifiers(sql, [table_text | also] ++ joined_names)
         {text, table_text, qualified, zones}
 
       nil ->
         {sql, "", %{}, %{}}
     end
-  end
-
-  # A bare table is also known by the tails of its full name (`m` is
-  # `iox.m` and `public.iox.m`); a quoted one only by its name.
-  @spec table_qualifiers(binary(), binary()) :: [binary()]
-  defp table_qualifiers(raw, _table_text) do
-    if String.starts_with?(raw, "\"") and not SQLTable.dotted_reference?(raw),
-      do: [],
-      else: SQLTable.qualifiers(raw)
   end
 
   @doc "A table as the engine names it: a quoted one without its quotes, a doubled quote one quote."
@@ -177,21 +175,8 @@ defmodule InfluxElixir.Client.Local.SQLQualifier do
   @spec do_drop_qualifiers(binary(), [binary()]) ::
           {binary(), %{binary() => binary()}, zones()}
   defp do_drop_qualifiers(sql, qualifiers) do
-    names = qualifiers |> Enum.map_join("|", &Regex.escape/1)
-
-    quoted =
-      Enum.map_join(qualifiers, "|", &(&1 |> SQLLiteral.quote_identifier() |> Regex.escape()))
-
-    # The names are in the pattern, which the regex engine bounds: a name past that is a
-    # name the double does not match.
-    pattern =
-      case Regex.compile(
-             ~s{'(?:[^']|'')*'|(?<![\\w."])(?:#{quoted})\\.(?=[\\w"])|"(?:[^"]|"")*"|(?<![\\w."])(?:#{names})\\.(?=[\\w"])},
-             "u"
-           ) do
-        {:ok, pattern} -> pattern
-        {:error, _reason} -> throw(:long_name)
-      end
+    qualifiers = Enum.sort_by(qualifiers, &(-byte_size(&1)))
+    pattern = qualifier_pattern(qualifiers)
 
     clauses = clause_starts(sql)
 
@@ -228,6 +213,35 @@ defmodule InfluxElixir.Client.Local.SQLQualifier do
       end)
 
     {stripped, qualified, zones}
+  end
+
+  # The names are in the pattern, which the regex engine bounds: a name past that is a
+  # name the double does not match.
+  @spec qualifier_pattern([binary()]) :: Regex.t()
+  defp qualifier_pattern(qualifiers) do
+    quoted =
+      Enum.map_join(qualifiers, "|", &(&1 |> SQLLiteral.quote_identifier() |> Regex.escape()))
+
+    bare_branch =
+      case Enum.filter(qualifiers, &bare_qualifier?/1) do
+        [] -> ""
+        bare -> ~s{|(?<![\\w."])(?:#{Enum.map_join(bare, "|", &Regex.escape/1)})\\.(?=[\\w"])}
+      end
+
+    case Regex.compile(
+           ~s{'(?:[^']|'')*'|(?<![\\w."])(?:#{quoted})\\.(?=[\\w"])|"(?:[^"]|"")*"#{bare_branch}},
+           "u"
+         ) do
+      {:ok, pattern} -> pattern
+      {:error, _reason} -> throw(:long_name)
+    end
+  end
+
+  @spec bare_qualifier?(binary()) :: boolean()
+  defp bare_qualifier?(q) do
+    (SQLIdentifiers.plain_word?(q) and not SQLIdentifiers.keyword?(q)) or
+      (String.starts_with?(q, ["iox.", "public.", "information_schema."]) and
+         SQLTable.dotted_reference?(q))
   end
 
   @clause_words ~r/\b(WHERE|GROUP\s+BY|HAVING|ORDER\s+BY|LIMIT|OFFSET|SELECT|FROM)\b/i

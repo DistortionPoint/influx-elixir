@@ -1132,6 +1132,71 @@ defmodule InfluxElixir.Client.Local.SQLParserFidelityTest do
                  ~S(SELECT "a b".v AS a, iox."a b".v AS b, public.iox."a b".v AS c FROM iox."a b"),
                  database: "test_db"
                )
+
+      assert {:ok, [%{"a" => 9, "b" => 9, "c" => 9}]} =
+               Local.query_sql(
+                 conn,
+                 ~S(SELECT "a b".v AS a, iox."a b".v AS b, public.iox."a b".v AS c FROM "a b"),
+                 database: "test_db"
+               )
+
+      assert {:ok, :written} =
+               Local.write(
+                 conn,
+                 [
+                   "a.b,host=s1 v=11i #{now_ns}",
+                   "iox,host=s1 v=13i #{now_ns}",
+                   "public,host=s1 v=17i #{now_ns}",
+                   "date_bin_metrics,host=s1 v=19i,date_bin=23i #{now_ns}"
+                 ]
+                 |> Enum.join("\n"),
+                 database: "test_db",
+                 precision: :nanosecond
+               )
+
+      assert {:ok, [%{"a" => 11, "b" => 11, "c" => 11}]} =
+               Local.query_sql(
+                 conn,
+                 ~S(SELECT "a.b".v AS a, iox."a.b".v AS b, public.iox."a.b".v AS c FROM "a.b"),
+                 database: "test_db"
+               )
+
+      assert {:ok, [%{"a" => 11}]} =
+               Local.query_sql(
+                 conn,
+                 ~S(SELECT "a.b".v AS a FROM "a.b" AS "a.b"),
+                 database: "test_db"
+               )
+
+      assert {:error, %{status: 400, body: unquoted_dot_err}} =
+               Local.query_sql(
+                 conn,
+                 ~S(SELECT a.b.v FROM "a.b"),
+                 database: "test_db"
+               )
+
+      assert unquoted_dot_err =~ "unsupported column: a.b.v"
+
+      assert {:ok, [%{"a" => 13, "b" => 13, "c" => 13}]} =
+               Local.query_sql(
+                 conn,
+                 "SELECT iox.v AS a, iox.iox.v AS b, public.iox.iox.v AS c FROM iox",
+                 database: "test_db"
+               )
+
+      assert {:ok, [%{"a" => 17, "b" => 17, "c" => 17}]} =
+               Local.query_sql(
+                 conn,
+                 "SELECT public.v AS a, iox.public.v AS b, public.iox.public.v AS c FROM public",
+                 database: "test_db"
+               )
+
+      assert {:ok, [%{"v" => 19, "date_bin" => 23, "date_bin_alias" => 19}]} =
+               Local.query_sql(
+                 conn,
+                 "SELECT v, date_bin, v AS date_bin_alias FROM date_bin_metrics",
+                 database: "test_db"
+               )
     end
 
     test "distinguishes double-quoted numeric/dot-prefixed ORDER BY columns from ordinals and unescapes InfluxQL select quotes" do
