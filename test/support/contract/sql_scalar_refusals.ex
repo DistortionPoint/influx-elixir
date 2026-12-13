@@ -519,7 +519,7 @@ defmodule InfluxElixir.Contract.SQLScalarRefusals do
       {:raw, "SELECT count(+NULL) AS r FROM main",
        "unsupported aggregate: count(+null) as r (+ is not an operand it reads here)"},
       {:raw, "SELECT approx_median(-NULL) AS r FROM main",
-       "unsupported column expression: approx_median(-null) as r (the function approx_median is not one the double has)"},
+       "unsupported column: approx_median(-null) as r (the function approx_median is not one the double has)"},
       {:raw, "SELECT v FROM main WHERE NULL - time > 0 ORDER BY time",
        "a difference of a null and time used in a comparison: the engine types it as a Duration(ns), and its error for that use is not modelled"},
       {:raw, "SELECT v FROM main WHERE time - NULL > 0 ORDER BY time",

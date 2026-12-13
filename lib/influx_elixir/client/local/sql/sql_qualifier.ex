@@ -32,13 +32,20 @@ defmodule InfluxElixir.Client.Local.SQLQualifier do
   known by.
   """
   @spec split_cross_join(binary()) ::
-          {binary(), {binary() | {:error, SQLError.t()}, [binary()]} | nil}
+          {binary(), {binary() | {:table, binary()} | {:error, SQLError.t()}, [binary()]} | nil}
   def split_cross_join(sql) do
     case Regex.run(@cross_join_pattern, SQLMask.hidden_from(sql), return: :index) do
       [{start, length}, left, table | alias_name] ->
         raw = SQLMask.cut(sql, table)
         {measurement, table_error} = resolve_table(raw)
-        target = if table_error, do: {:error, table_error}, else: measurement
+
+        target =
+          cond do
+            table_error != nil -> {:error, table_error}
+            SQLTable.dotted_reference?(raw) -> {:table, measurement}
+            true -> measurement
+          end
+
         table_text = table_name(raw)
 
         names =
@@ -67,7 +74,10 @@ defmodule InfluxElixir.Client.Local.SQLQualifier do
   name the table is known by, the qualifier each column was written with, and the
   columns written with one in each of the clauses `GROUP BY`, `HAVING` and `ORDER BY`.
   """
-  @spec strip(binary(), {binary() | {:error, SQLError.t()}, [binary()]} | nil) ::
+  @spec strip(
+          binary(),
+          {binary() | {:table, binary()} | {:error, SQLError.t()}, [binary()]} | nil
+        ) ::
           {:ok, {binary(), binary(), %{binary() => binary()}, zones()}} | {:error, map()}
   def strip(sql, cross_join) do
     {:ok, strip_names(sql, cross_join)}
@@ -83,7 +93,10 @@ defmodule InfluxElixir.Client.Local.SQLQualifier do
     )
   end
 
-  @spec strip_names(binary(), {binary() | {:error, SQLError.t()}, [binary()]} | nil) ::
+  @spec strip_names(
+          binary(),
+          {binary() | {:table, binary()} | {:error, SQLError.t()}, [binary()]} | nil
+        ) ::
           {binary(), binary(), %{binary() => binary()}, zones()}
   defp strip_names(sql, cross_join) do
     # The joined table is known by its alias when it has one, by its name
@@ -107,14 +120,20 @@ defmodule InfluxElixir.Client.Local.SQLQualifier do
         # Once the table has an alias the engine knows it by that name alone
         # (`xqa.v` is an unknown relation after `FROM xqa AS t`).
         alias_text = sql |> SQLMask.cut(alias_name) |> SQLLiteral.unquoted()
-        {text, qualified, zones} = drop_qualifiers(without_alias, [alias_text | joined_names])
+
+        {text, qualified, zones} =
+          drop_qualifiers(without_alias, [alias_text | joined_names], from_clause)
+
         {text, alias_text, qualified, zones}
 
-      [_full, _from_clause, table] ->
+      [_full, from_clause, table] ->
         raw = SQLMask.cut(sql, table)
         table_text = table_name(raw)
         also = SQLTable.qualifiers(raw)
-        {text, qualified, zones} = drop_qualifiers(sql, [table_text | also] ++ joined_names)
+
+        {text, qualified, zones} =
+          drop_qualifiers(sql, [table_text | also] ++ joined_names, from_clause)
+
         {text, table_text, qualified, zones}
 
       nil ->
@@ -165,20 +184,21 @@ defmodule InfluxElixir.Client.Local.SQLQualifier do
   # Returns the text without them, and the qualifier each column was written
   # with: the engine names a column it cannot find as it was written
   # (`t.nosuch`).
-  @spec drop_qualifiers(binary(), [binary()]) ::
+  @spec drop_qualifiers(binary(), [binary()], {non_neg_integer(), non_neg_integer()}) ::
           {binary(), %{binary() => binary()}, zones()}
-  defp drop_qualifiers(sql, qualifiers) do
+  defp drop_qualifiers(sql, qualifiers, from_clause) do
     case Enum.reject(qualifiers, &(&1 == "")) do
       [] -> {sql, %{}, %{}}
-      qualifiers -> do_drop_qualifiers(sql, qualifiers)
+      qualifiers -> do_drop_qualifiers(sql, qualifiers, from_clause)
     end
   end
 
-  @spec do_drop_qualifiers(binary(), [binary()]) ::
+  @spec do_drop_qualifiers(binary(), [binary()], {non_neg_integer(), non_neg_integer()}) ::
           {binary(), %{binary() => binary()}, zones()}
-  defp do_drop_qualifiers(sql, qualifiers) do
+  defp do_drop_qualifiers(sql, qualifiers, {from_start, from_length}) do
     qualifiers = Enum.sort_by(qualifiers, &(-byte_size(&1)))
     pattern = qualifier_pattern(qualifiers)
+    from_end = from_start + from_length
 
     clauses = clause_starts(sql)
 
@@ -189,7 +209,7 @@ defmodule InfluxElixir.Client.Local.SQLQualifier do
         token = binary_part(sql, start, length)
         after_token = binary_part(sql, start + length, byte_size(sql) - start - length)
 
-        if qualifier_token?(token),
+        if (start < from_start or start >= from_end) and qualifier_token?(token),
           do:
             for(
               {column, qualifier} <- written_with(token, after_token),
@@ -209,12 +229,21 @@ defmodule InfluxElixir.Client.Local.SQLQualifier do
           acc
       end)
 
+    before_from = binary_part(sql, 0, from_start)
+    from_text = binary_part(sql, from_start, from_length)
+    after_from = binary_part(sql, from_end, byte_size(sql) - from_end)
+
     stripped =
-      Regex.replace(pattern, sql, fn token ->
-        if qualifier_token?(token), do: "", else: token
-      end)
+      strip_segment(before_from, pattern) <> from_text <> strip_segment(after_from, pattern)
 
     {stripped, qualified, zones}
+  end
+
+  @spec strip_segment(binary(), Regex.t()) :: binary()
+  defp strip_segment(segment, pattern) do
+    Regex.replace(pattern, segment, fn token ->
+      if qualifier_token?(token), do: "", else: token
+    end)
   end
 
   # The names are in the pattern, which the regex engine bounds: a name past that is a

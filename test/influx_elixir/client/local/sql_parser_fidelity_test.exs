@@ -1388,6 +1388,78 @@ defmodule InfluxElixir.Client.Local.SQLParserFidelityTest do
                )
 
       assert del_schema_err =~ "table 'wrong.iox.m' not found"
+
+      assert {:error, %{status: 400, body: alias_schema_err}} =
+               Local.query_sql(
+                 conn,
+                 "SELECT bad.v FROM bad.m AS bad",
+                 database: "test_db"
+               )
+
+      assert alias_schema_err =~ "table 'public.bad.m' not found"
+
+      assert {:error, %{status: 400, body: join_left_schema_err}} =
+               Local.query_sql(
+                 conn,
+                 "SELECT v FROM bad.m CROSS JOIN bad",
+                 database: "test_db"
+               )
+
+      assert join_left_schema_err =~ "table 'public.bad.m' not found"
+
+      assert {:ok, [%{"v" => 10}, %{"v" => 20}]} =
+               Local.query_sql(
+                 conn,
+                 "WITH m AS (SELECT 99 AS v FROM m) SELECT t.v FROM iox.m AS t ORDER BY t.v",
+                 database: "test_db"
+               )
+
+      assert {:ok, [%{"v" => 99}, %{"v" => 99}]} =
+               Local.query_sql(
+                 conn,
+                 ~S[WITH m AS (SELECT 99 AS v FROM m) SELECT "a.b".v FROM m AS "a.b"],
+                 database: "test_db"
+               )
+
+      assert {:ok, :written} =
+               Local.write(conn, "b w=7i 1000", database: "test_db", precision: :nanosecond)
+
+      assert {:ok, [%{"v" => 10, "w" => 7}, %{"v" => 20, "w" => 7}]} =
+               Local.query_sql(
+                 conn,
+                 "WITH b AS (SELECT 99 AS w FROM m) SELECT m.v, b.w FROM m CROSS JOIN iox.b ORDER BY m.v",
+                 database: "test_db"
+               )
+
+      assert {:error, %{status: 400, body: where_fn_err}} =
+               Local.query_sql(
+                 conn,
+                 "SELECT v FROM m WHERE my_sum(v) > 0",
+                 database: "test_db"
+               )
+
+      assert where_fn_err =~ "the function my_sum is not one the double has"
+
+      assert {:error, %{status: 400, body: order_fn_err}} =
+               Local.query_sql(
+                 conn,
+                 "SELECT v FROM m ORDER BY my_sum(v)",
+                 database: "test_db"
+               )
+
+      assert order_fn_err =~ "the function my_sum is not one the double has"
+
+      for unnamed_sql <- [
+            "SELECT m.v + 1 FROM m CROSS JOIN b ORDER BY 1",
+            "SELECT m.v + 1 FROM m CROSS JOIN b ORDER BY bad_col",
+            "SELECT m.v + 1, count(*) FROM m CROSS JOIN b GROUP BY m.v ORDER BY bad_col"
+          ] do
+        assert {:error, %{status: 400, body: unnamed_err}} =
+                 Local.query_sql(conn, unnamed_sql, database: "test_db")
+
+        assert unnamed_err =~
+                 "the name the engine gives this select item cannot be written here"
+      end
     end
   end
 end

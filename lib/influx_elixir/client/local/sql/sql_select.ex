@@ -92,8 +92,8 @@ defmodule InfluxElixir.Client.Local.SQLSelect do
                          )
 
   # A call to an aggregate, or to an InfluxQL-only selector.
-  @aggregate_call ~r/(?i)(?:#{@aggregate_alternation})\s*\(/u
-  @influxql_call ~r/(?i)\b(?:#{Enum.join(Map.keys(@influxql_only_functions), "|")})\s*\(/u
+  @aggregate_call ~r/(?i)(?<![\w."])(?:#{@aggregate_alternation})\s*\(/u
+  @influxql_call ~r/(?i)(?<![\w."])(?:#{Enum.join(Map.keys(@influxql_only_functions), "|")})\s*\(/u
 
   # A column name: a word, or a quoted identifier.
   @name ~S{(\w+|"(?:[^"]|"")*")}
@@ -115,7 +115,7 @@ defmodule InfluxElixir.Client.Local.SQLSelect do
   def aggregate_query?(sql) do
     masked = SQLMask.mask(sql)
 
-    Regex.match?(~r/(?i)\bDATE_BIN\s*\(|\bGROUP\s+BY\b|\bHAVING\b/u, masked) or
+    Regex.match?(~r/(?i)(?<![\w."])DATE_BIN\s*\(|\bGROUP\s+BY\b|\bHAVING\b/u, masked) or
       Regex.match?(@aggregate_call, masked) or Regex.match?(@influxql_call, masked)
   end
 
@@ -127,8 +127,6 @@ defmodule InfluxElixir.Client.Local.SQLSelect do
   @spec influxql_call?(binary()) :: boolean()
   def influxql_call?(text), do: SQLMask.match?(@influxql_call, text)
 
-  @call_start ~r/(?i)(?<![\w."])(?:#{@aggregate_alternation})\s*\(/u
-
   @doc """
   The calls of aggregate functions in a text, outermost only, as
   `{start, length}` byte spans: the name, the parenthesised arguments and, for
@@ -136,7 +134,7 @@ defmodule InfluxElixir.Client.Local.SQLSelect do
   """
   @spec aggregate_spans(binary()) :: [{non_neg_integer(), pos_integer()}]
   def aggregate_spans(text) do
-    @call_start
+    @aggregate_call
     |> Regex.scan(SQLMask.mask(text), return: :index)
     |> Enum.map(fn [{start, length}] -> {start, length} end)
     |> Enum.reduce({[], 0}, fn {start, length}, {spans, covered} ->
@@ -180,19 +178,19 @@ defmodule InfluxElixir.Client.Local.SQLSelect do
       {body, alias_name} = split_alias(col)
 
       cond do
-        String.match?(masked, ~r/(?i)\bDATE_BIN\s*\(/u) ->
+        String.match?(masked, ~r/(?i)(?<![\w."])DATE_BIN\s*\(/u) ->
           parse_date_bin_column(col, body, alias_name, qualifier)
 
-        String.match?(masked, ~r/(?i)\b(FIRST_VALUE|LAST_VALUE)\s*\(/u) ->
+        String.match?(masked, ~r/(?i)(?<![\w."])(FIRST_VALUE|LAST_VALUE)\s*\(/u) ->
           parse_ordered_agg_column(col, body, alias_name, qualifier)
 
-        String.match?(masked, ~r/(?i)\bSELECTOR_(FIRST|LAST|MIN|MAX)\s*\(/u) ->
+        String.match?(masked, ~r/(?i)(?<![\w."])SELECTOR_(FIRST|LAST|MIN|MAX)\s*\(/u) ->
           parse_selector_column(col, body, alias_name, qualifier)
 
         match = Regex.run(@influxql_call, masked) ->
           {:error, invalid_function(hd(match))}
 
-        String.match?(masked, ~r/(?i)\b(?:#{@plain_alternation})\s*\(/u) ->
+        String.match?(masked, ~r/(?i)(?<![\w."])(?:#{@plain_alternation})\s*\(/u) ->
           parse_agg_column(col, body, alias_name, qualifier)
 
         constant = constant(body) ->
@@ -319,6 +317,10 @@ defmodule InfluxElixir.Client.Local.SQLSelect do
   # name no query can write, and `check_named/1` refuses it once the query has planned.
   @unnamed "\u0000unnamed\u0000"
 
+  @doc "Whether an output column name is a placeholder for an unrenderable default name."
+  @spec unnamed?(term()) :: boolean()
+  def unnamed?(name), do: is_binary(name) and String.starts_with?(name, @unnamed)
+
   @doc """
   The output name of select item `col`: its `alias_name`, else the name
   `default` writes for it. A `default` that throws `:unrenderable` has the name of an item
@@ -331,7 +333,7 @@ defmodule InfluxElixir.Client.Local.SQLSelect do
     {:ok, default.()}
   catch
     :unrenderable ->
-      {:ok, "#{@unnamed}#{System.unique_integer([:positive])}#{@unnamed}#{col}"}
+      {:ok, @unnamed <> col}
   end
 
   @doc "The output column names of a query's explicit select list (`[]` for `SELECT *`)."
@@ -400,13 +402,11 @@ defmodule InfluxElixir.Client.Local.SQLSelect do
   """
   @spec check_named(map()) :: :ok | {:error, map()}
   def check_named(query) do
-    case Enum.find(output_names(query), &(is_binary(&1) and String.starts_with?(&1, @unnamed))) do
+    case Enum.find(output_names(query), &unnamed?/1) do
       nil ->
         :ok
 
-      unnamed ->
-        [_empty, _number, col] = String.split(unnamed, @unnamed, parts: 3)
-
+      @unnamed <> col ->
         {:error,
          SQLError.refusal(
            "the name the engine gives this select item cannot be written here (it holds a " <>

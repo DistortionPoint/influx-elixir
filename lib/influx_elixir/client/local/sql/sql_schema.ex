@@ -272,38 +272,53 @@ defmodule InfluxElixir.Client.Local.SQLSchema do
         do: fields,
         else: valid_fields(clause, written_with_relation?, output_name?, fields, query, listed)
 
-    printed = written_name(ref, query.qualified)
+    named_or(valid != fields or SQLSelect.unnamed?(ref), query, fn ->
+      printed = written_name(ref, query.qualified)
 
-    case suggestion(clause, ref, query, listed) do
-      {:refuse, why} ->
-        SQLError.refusal(why)
+      case suggestion(clause, ref, query, listed) do
+        {:refuse, why} ->
+          SQLError.refusal(why)
 
-      {:suggest, field} ->
-        %{status: 500, body: "Schema error: No field named #{printed}. Did you mean '#{field}'?."}
+        {:suggest, field} ->
+          %{
+            status: 500,
+            body: "Schema error: No field named #{printed}. Did you mean '#{field}'?."
+          }
 
-      nil ->
-        known = known_fields(ref, valid)
+        nil ->
+          known = known_fields(ref, valid)
 
-        # A clause that reads the select list's names also folds the case of those.
-        outputs =
-          if clause in [:order, :group, :on, :having] and not written_with_relation? and
-               not output_name?,
-             do: SQLSelect.output_names(query),
-             else: []
+          # A clause that reads the select list's names also folds the case of those.
+          outputs =
+            if clause in [:order, :group, :on, :having] and not written_with_relation? and
+                 not output_name?,
+               do: SQLSelect.output_names(query),
+               else: []
 
-        body =
-          Enum.join(
-            [
-              "Schema error: No field named #{printed}."
-              | case_hint(ref, printed, listed, query.qualified, outputs)
-            ] ++
-              known,
-            " "
-          )
+          body =
+            Enum.join(
+              [
+                "Schema error: No field named #{printed}."
+                | case_hint(ref, printed, listed, query.qualified, outputs)
+              ] ++
+                known,
+              " "
+            )
 
-        %{status: 500, body: body}
+          %{status: 500, body: body}
+      end
+    end)
+  end
+
+  @spec named_or(boolean(), SQLParser.parsed_query(), (-> map())) :: map()
+  defp named_or(true, query, fun) do
+    case SQLSelect.check_named(query) do
+      :ok -> fun.()
+      {:error, refusal} -> refusal
     end
   end
+
+  defp named_or(false, _query, fun), do: fun.()
 
   # What the engine says of the fields it knows: the first listed field that is within half
   # its length in edits of the name written, without its relation, as "Did you mean"
@@ -473,19 +488,26 @@ defmodule InfluxElixir.Client.Local.SQLSchema do
     do: if(SQLClauses.position_term?(column), do: [], else: [column])
 
   defp unavailable_order(ref, query, listed) do
-    known = ref |> known_fields(projection_fields(query, listed)) |> Enum.map(&(" " <> &1))
+    named_or(true, query, fn ->
+      known = ref |> known_fields(projection_fields(query, listed)) |> Enum.map(&(" " <> &1))
 
-    hint =
-      ref
-      |> case_hint(holder_field(ref, listed), [], query.qualified, SQLSelect.output_names(query))
-      |> Enum.map(&(" " <> &1))
+      hint =
+        ref
+        |> case_hint(
+          holder_field(ref, listed),
+          [],
+          query.qualified,
+          SQLSelect.output_names(query)
+        )
+        |> Enum.map(&(" " <> &1))
 
-    %{
-      status: 500,
-      body:
-        "Schema error: No field named #{holder_field(ref, listed)}.#{Enum.join(hint)}" <>
-          Enum.join(known)
-    }
+      %{
+        status: 500,
+        body:
+          "Schema error: No field named #{holder_field(ref, listed)}.#{Enum.join(hint)}" <>
+            Enum.join(known)
+      }
+    end)
   end
 
   @doc "The name of a column as the query wrote it: with its relation when it had one."

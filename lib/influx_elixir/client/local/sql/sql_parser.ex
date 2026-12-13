@@ -45,6 +45,7 @@ defmodule InfluxElixir.Client.Local.SQLParser do
     SQLQualifier,
     SQLSelect,
     SQLSyntax,
+    SQLTable,
     SQLTime,
     SQLWhere
   }
@@ -59,6 +60,7 @@ defmodule InfluxElixir.Client.Local.SQLParser do
            distinct: boolean(),
            columns: binary(),
            table: binary(),
+           schema_table: boolean(),
            table_error: SQLError.t() | nil,
            rest: binary()
          }
@@ -126,12 +128,13 @@ defmodule InfluxElixir.Client.Local.SQLParser do
           distinct_on: [binary()] | nil,
           projection_columns: [projection()] | nil,
           ctes: [{binary(), parsed_query()}],
-          cross_join: {binary() | {:error, SQLError.t()}, [binary()]} | nil,
+          cross_join: {binary() | {:table, binary()} | {:error, SQLError.t()}, [binary()]} | nil,
           qualifier: binary(),
           qualified: %{binary() => binary()},
           qualified_in: SQLQualifier.zones(),
           plan_error: SQLError.t() | nil,
           limit_error: SQLError.t() | nil,
+          schema_table: boolean(),
           table_error: SQLError.t() | nil,
           having: SQLAggExpr.having_t() | nil
         }
@@ -266,7 +269,7 @@ defmodule InfluxElixir.Client.Local.SQLParser do
           binary(),
           %{binary() => binary()},
           SQLQualifier.zones(),
-          {binary() | {:error, SQLError.t()}, [binary()]} | nil
+          {binary() | {:table, binary()} | {:error, SQLError.t()}, [binary()]} | nil
         ) :: {:ok, parsed_query()} | {:error, term()}
   defp parse_stripped(normalised, qualifier, qualified, zones, cross_join) do
     {normalised, on} = SQLDistinctOn.split(normalised)
@@ -287,6 +290,7 @@ defmodule InfluxElixir.Client.Local.SQLParser do
            qualifier: qualifier,
            qualified: qualified,
            qualified_in: zones,
+           schema_table: split.schema_table,
            table_error: split.table_error
        }}
     end
@@ -352,14 +356,17 @@ defmodule InfluxElixir.Client.Local.SQLParser do
 
       indexes ->
         part = fn name -> SQLMask.cut(sql, Map.fetch!(indexes, name)) end
+        quoted = part.("quoted")
+        bare = part.("bare")
 
-        {table, table_error} = table_reference(part.("quoted"), part.("bare"))
+        {table, table_error} = table_reference(quoted, bare)
+        schema_table = quoted == "" and SQLTable.dotted_reference?(bare)
 
         {:ok,
          select_parts(
            part.("distinct") != "",
            String.trim(part.("columns")),
-           {table, table_error},
+           {table, schema_table, table_error},
            part
          )}
     end
@@ -370,10 +377,10 @@ defmodule InfluxElixir.Client.Local.SQLParser do
   @spec select_parts(
           boolean(),
           binary(),
-          {binary(), SQLError.t() | nil},
+          {binary(), boolean(), SQLError.t() | nil},
           (binary() -> binary())
         ) :: split()
-  defp select_parts(distinct, columns, {table, table_error}, part) do
+  defp select_parts(distinct, columns, {table, schema_table, table_error}, part) do
     # The engine reads a comma that ends the select list as nothing.
     columns = Regex.replace(~r/,\s*\z/u, columns, "")
 
@@ -386,6 +393,7 @@ defmodule InfluxElixir.Client.Local.SQLParser do
       distinct: distinct,
       columns: columns,
       table: table,
+      schema_table: schema_table,
       table_error: table_error,
       rest: part.("rest")
     }
@@ -562,6 +570,7 @@ defmodule InfluxElixir.Client.Local.SQLParser do
         qualified_in: %{},
         plan_error: SQLClauses.empty_tuple_error(rest) || SQLLimit.planning_error(rest),
         limit_error: SQLLimit.deferred(rest),
+        schema_table: false,
         table_error: nil,
         having: nil
       },
@@ -686,7 +695,10 @@ defmodule InfluxElixir.Client.Local.SQLParser do
   # reproduce: it refuses the list by name.
   @spec check_unique([select_column() | projection()]) :: :ok | {:error, map()}
   defp check_unique(items) do
-    outputs = Enum.map(items, &SQLSelect.column_output/1)
+    outputs =
+      items
+      |> Enum.map(&SQLSelect.column_output/1)
+      |> Enum.reject(&SQLSelect.unnamed?/1)
 
     case outputs -- Enum.uniq(outputs) do
       [] ->

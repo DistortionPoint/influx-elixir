@@ -25,7 +25,7 @@ defmodule InfluxElixir.Client.Local.SqlExpressionTest do
               %{
                 status: 400,
                 body:
-                  "Client.Local: unsupported column expression: approx_median(value) as m (the " <>
+                  "Client.Local: unsupported column: approx_median(value) as m (the " <>
                     "function approx_median is not one the double has)"
               } = err} = Local.check_sql(sql)
 

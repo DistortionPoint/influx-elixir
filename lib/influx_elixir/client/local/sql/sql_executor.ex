@@ -310,11 +310,10 @@ defmodule InfluxElixir.Client.Local.SQLExecutor do
   @spec visible_sources(SQLParser.parsed_query(), %{binary() => source()}) :: %{
           binary() => source()
         }
-  defp visible_sources(%{qualifier: written, measurement: measurement}, sources) do
-    if written != measurement and String.contains?(written, "."),
-      do: Map.delete(sources, measurement),
-      else: sources
-  end
+  defp visible_sources(%{schema_table: true, measurement: measurement}, sources),
+    do: Map.delete(sources, measurement)
+
+  defp visible_sources(_query, sources), do: sources
 
   # What the engine does after the planner: the optimizer folds the constants, the scan takes
   # its range, and last the physical plan is built, where the negation of a type it does not
@@ -564,10 +563,21 @@ defmodule InfluxElixir.Client.Local.SQLExecutor do
 
   @spec read_tables(SQLParser.parsed_query(), %{binary() => source()}) :: [binary()]
   defp read_tables(query, sources) do
-    [query.measurement | List.wrap(query.cross_join && elem(query.cross_join, 0))]
+    [
+      if(is_map_key(sources, query.measurement), do: nil, else: query.measurement),
+      joined_table(query.cross_join, sources)
+    ]
     |> Enum.filter(&is_binary/1)
-    |> Enum.reject(&is_map_key(sources, &1))
   end
+
+  @spec joined_table(term(), %{binary() => source()}) :: binary() | nil
+  defp joined_table({{:table, name}, _names}, _sources), do: name
+
+  defp joined_table({name, _names}, sources)
+       when is_binary(name) and not is_map_key(sources, name),
+       do: name
+
+  defp joined_table(_other, _sources), do: nil
 
   # The engine drops an `ORDER BY` term that is a constant (`ORDER BY 1 / 0`
   # fails nothing, verified): it orders no row.
@@ -630,9 +640,13 @@ defmodule InfluxElixir.Client.Local.SQLExecutor do
     end
   end
 
-  @spec fetch_source(fetch(), binary() | {:error, term()}, %{binary() => source()}) ::
-          {:ok, source()} | {:error, term()}
+  @spec fetch_source(
+          fetch(),
+          binary() | {:table, binary()} | {:error, term()},
+          %{binary() => source()}
+        ) :: {:ok, source()} | {:error, term()}
   defp fetch_source(_fetch, {:error, _reason} = error, _sources), do: error
+  defp fetch_source(fetch, {:table, name}, _sources), do: fetch_source(fetch, name, %{})
 
   defp fetch_source(fetch, name, sources) do
     case source(fetch, name, sources) do
