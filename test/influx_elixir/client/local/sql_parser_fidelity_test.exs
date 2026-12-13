@@ -1460,6 +1460,71 @@ defmodule InfluxElixir.Client.Local.SQLParserFidelityTest do
         assert unnamed_err =~
                  "the name the engine gives this select item cannot be written here"
       end
+
+      assert {:ok, [%{"v" => 10}]} =
+               Local.query_sql(
+                 conn,
+                 "SELECT v FROM m WHERE (v BETWEEN 5 AND 15) IS TRUE AND v = 10",
+                 database: "test_db"
+               )
+
+      assert {:ok, [%{"v" => 10}]} =
+               Local.query_sql(
+                 conn,
+                 "SELECT v FROM m WHERE coalesce(v BETWEEN 5 AND 15, false) AND v = 10",
+                 database: "test_db"
+               )
+
+      assert {:ok, [%{"v" => 10}]} =
+               Local.query_sql(
+                 conn,
+                 "SELECT v FROM m WHERE (v IS DISTINCT FROM 20) IS TRUE AND v = 10",
+                 database: "test_db"
+               )
+
+      assert {:ok, [%{"v" => 10}]} =
+               Local.query_sql(
+                 conn,
+                 "SELECT v FROM m WHERE coalesce(v IS DISTINCT FROM 20, false) AND v = 10",
+                 database: "test_db"
+               )
+
+      assert {:ok, [%{"v" => 10}]} =
+               Local.query_sql(
+                 conn,
+                 "SELECT v FROM m WHERE CASE WHEN v BETWEEN 5 AND 15 THEN true ELSE false END AND v = 10",
+                 database: "test_db"
+               )
+
+      assert {:ok, [%{"v" => 10}]} =
+               Local.query_sql(
+                 conn,
+                 "SELECT v FROM m WHERE CASE WHEN v IS DISTINCT FROM 20 THEN true ELSE false END AND v = 10",
+                 database: "test_db"
+               )
+
+      assert {:ok, [%{"v + 1" => 11, "count(*)" => 1}, %{"v + 1" => 21, "count(*)" => 1}]} =
+               Local.query_sql(
+                 conn,
+                 ~S[SELECT v + 1 AS "v + 1", count(*) FROM m GROUP BY "v + 1" ORDER BY "v + 1"],
+                 database: "test_db"
+               )
+
+      assert {:ok, [%{"v" => 10}, %{"v" => 20}]} =
+               Local.query_sql(
+                 conn,
+                 "SELECT as.v FROM m AS as ORDER BY as.v",
+                 database: "test_db"
+               )
+
+      assert SQLRewrite.into?("SELECT 1 AS select INTO t2 FROM m")
+      assert :ok = Local.check_sql("SELECT ALL v FROM (m) WHERE v == 10")
+      assert :ok = Local.check_sql("SELECT m.v, b.w FROM m, b")
+
+      assert :ok =
+               Local.check_sql(
+                 "SELECT `v` AS having FROM m OFFSET 1 ROWS FETCH FIRST 5 ROWS ONLY"
+               )
     end
   end
 end

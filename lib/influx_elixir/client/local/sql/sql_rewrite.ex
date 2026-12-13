@@ -30,7 +30,7 @@ defmodule InfluxElixir.Client.Local.SQLRewrite do
   @not_names ~w(SELECT WITH VALUES LATERAL UNNEST TABLE)
   @structural ~w(SELECT FROM WHERE GROUP HAVING ORDER LIMIT OFFSET FETCH UNION EXCEPT INTERSECT
     MINUS WINDOW QUALIFY WITH JOIN INNER LEFT RIGHT FULL CROSS NATURAL OUTER ON USING DISTINCT
-    ALL)
+    ALL AS)
   # Words after which a word is an operand: it begins an item or an expression.
   @operand_words ~w(SELECT DISTINCT ALL AS AND OR NOT XOR IS IN LIKE ILIKE BETWEEN CASE WHEN
     THEN ELSE)
@@ -173,10 +173,14 @@ defmodule InfluxElixir.Client.Local.SQLRewrite do
   defp next_depth(_token, depth), do: depth
 
   # What the next token is read after: a `*` is the wildcard of an item where no expression
-  # ends before it (that wildcard ends the item), and a multiplication otherwise.
+  # ends before it (that wildcard ends the item), and a multiplication otherwise; a word after
+  # `AS` is an alias, which ends the item even when its text is a keyword.
   @spec following(token(), token() | nil) :: token()
   defp following({:symbol, "*"} = star, previous),
     do: if(item_end?(previous), do: star, else: {:other, "*"})
+
+  defp following({:word, name} = word, {:word, previous}),
+    do: if(String.upcase(previous) == "AS", do: {:quoted, name}, else: word)
 
   defp following(token, _previous), do: token
 
@@ -252,7 +256,7 @@ defmodule InfluxElixir.Client.Local.SQLRewrite do
          false <- match?([true | _outer], stack),
          true <- item_end?(previous),
          {blank, [{:word, name} | more]} <- Enum.split_while(rest, &space?/1) do
-      [token | blank] ++ [alias_name(name) | keyword_aliases(more, {:word, name}, stack)]
+      [token | blank] ++ [alias_name(name) | keyword_aliases(more, {:quoted, name}, stack)]
     else
       _plain -> [token | keyword_aliases(rest, token, stack)]
     end

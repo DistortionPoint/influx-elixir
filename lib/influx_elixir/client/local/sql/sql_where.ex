@@ -227,12 +227,13 @@ defmodule InfluxElixir.Client.Local.SQLWhere do
     buf = state.buf <> text
     tail = tail_of(state.tail <> text)
 
-    # Only the end of a keyword, with no word character following, can complete one of them.
-    if closes_keyword?(text, rest) do
+    # Only the end of a keyword at top level, with no word character following, can complete one
+    # of them.
+    if state.depth == 0 and closes_keyword?(text, rest) do
       between = state.between or Regex.match?(~r/(?<![\w.$])BETWEEN\s*$/iu, tail)
 
       distinct =
-        state.distinct or
+        (state.distinct and not Regex.match?(~r/(?<![\w.$])(?:THEN|ELSE|END)\s*$/iu, tail)) or
           Regex.match?(~r/(?<![\w.$])IS\s+(?:NOT\s+)?DISTINCT\s+FROM\s*$/iu, tail)
 
       %{state | buf: buf, tail: tail, between: between, distinct: distinct}
@@ -241,10 +242,11 @@ defmodule InfluxElixir.Client.Local.SQLWhere do
     end
   end
 
-  # `BETWEEN` ends in an `N`, `FROM` in an `M`, with no word character after it.
+  # `BETWEEN` and `THEN` end in `N`, `FROM` in `M`, `ELSE` in `E`, `END` in `D`, with no word
+  # character after it.
   @spec closes_keyword?(binary(), binary()) :: boolean()
   defp closes_keyword?(text, rest),
-    do: text in ["n", "N", "m", "M"] and not word_continues?(rest)
+    do: text in ["n", "N", "m", "M", "e", "E", "d", "D"] and not word_continues?(rest)
 
   @spec word_continues?(binary()) :: boolean()
   defp word_continues?(<<c::utf8, _rest::binary>>), do: SQLIdentifiers.word_char?(c) or c == ?$

@@ -84,13 +84,13 @@ defmodule InfluxElixir.Client.Local.SQLPredicate do
 
       with :nomatch <- null_predicate(trimmed),
            :nomatch <- list_predicate(trimmed),
-           :nomatch <- between_predicate(trimmed),
-           :nomatch <- pattern_predicate(trimmed),
            :nomatch <- constant_predicate(trimmed),
            :nomatch <- column_predicate(trimmed),
-           :nomatch <- distinct_predicate(trimmed),
            :nomatch <- boolean_test_predicate(trimmed),
-           :nomatch <- expression_predicate(trimmed) do
+           :nomatch <- expression_predicate(trimmed),
+           :nomatch <- between_predicate(trimmed),
+           :nomatch <- pattern_predicate(trimmed),
+           :nomatch <- distinct_predicate(trimmed) do
         parse_binary_where_clause(trimmed)
       end
     else
@@ -311,8 +311,14 @@ defmodule InfluxElixir.Client.Local.SQLPredicate do
   defp boolean_test_predicate(text) do
     case SQLMask.run(@boolean_test_pattern, text) do
       [_full, operand, negated, value] ->
-        with {:ok, operand} <- parse_value(String.trim(operand)) do
-          expression_clause({:is_bool, operand, String.upcase(value) == "TRUE", negated != ""})
+        case parse_value(String.trim(operand)) do
+          {:ok, expr} ->
+            expression_clause({:is_bool, expr, String.upcase(value) == "TRUE", negated != ""})
+
+          {:error, _reason} = error ->
+            if SQLMask.match?(~r/\b(?:BETWEEN|DISTINCT\s+FROM)\b/iu, operand),
+              do: :nomatch,
+              else: error
         end
 
       nil ->

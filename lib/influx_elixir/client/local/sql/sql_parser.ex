@@ -43,6 +43,7 @@ defmodule InfluxElixir.Client.Local.SQLParser do
     SQLNoFrom,
     SQLPredicate,
     SQLQualifier,
+    SQLRewrite,
     SQLSelect,
     SQLSyntax,
     SQLTable,
@@ -158,7 +159,7 @@ defmodule InfluxElixir.Client.Local.SQLParser do
   def parse_select(sql, opts \\ []) do
     with {:ok, scrubbed} <- SQLLexer.scrub(sql),
          :ok <- syntax(sql, opts),
-         {:ok, text} <- unwrap(scrubbed),
+         {:ok, text} <- unwrap(rewrite(scrubbed, opts)),
          {:ok, cte_sources, main_sql} <- split_ctes(String.trim(fold_identifiers(text, opts))),
          {:ok, ctes} <- parse_ctes(cte_sources),
          {:ok, main} <- parse_single_select(main_sql) do
@@ -174,6 +175,11 @@ defmodule InfluxElixir.Client.Local.SQLParser do
   @spec syntax(binary(), keyword()) :: :ok | {:error, SQLError.t()}
   defp syntax(sql, opts) do
     if Keyword.get(opts, :identifiers, :fold) == :exact, do: :ok, else: SQLSyntax.check(sql)
+  end
+
+  @spec rewrite(binary(), keyword()) :: binary()
+  defp rewrite(sql, opts) do
+    if Keyword.get(opts, :identifiers, :fold) == :exact, do: sql, else: SQLRewrite.apply(sql)
   end
 
   # A query in parentheses is the query (`(SELECT ...)`, `((SELECT ...))`). An

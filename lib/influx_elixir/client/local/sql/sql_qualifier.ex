@@ -270,7 +270,7 @@ defmodule InfluxElixir.Client.Local.SQLQualifier do
 
   @spec bare_qualifier?(binary()) :: boolean()
   defp bare_qualifier?(q) do
-    (SQLIdentifiers.plain_word?(q) and not SQLIdentifiers.keyword?(q)) or
+    SQLIdentifiers.plain_word?(q) or
       (String.starts_with?(q, ["iox.", "public.", "information_schema."]) and
          SQLTable.dotted_reference?(q))
   end
