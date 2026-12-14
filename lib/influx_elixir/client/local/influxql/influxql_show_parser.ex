@@ -90,14 +90,12 @@ defmodule InfluxElixir.Client.Local.InfluxQLShowParser do
   @spec read(binary()) :: nil | {:ok, map()} | {:error, term()}
   defp read(raw) do
     scanned = scan(raw)
-    bad = if scanned.bad, do: {scanned.bad, scanned.bad_at}
 
     ctx = %{
       raw: raw,
       clean: scanned.clean,
       masked: scanned.masked,
-      size: byte_size(raw),
-      bad: bad
+      size: byte_size(raw)
     }
 
     with after_show when after_show != nil <- start(ctx),
@@ -138,7 +136,7 @@ defmodule InfluxElixir.Client.Local.InfluxQLShowParser do
 
   @spec scan(binary()) :: map()
   defp scan(raw) do
-    state = %{clean: [], masked: [], unclosed: nil, bad: nil, bad_at: nil}
+    state = %{clean: [], masked: [], unclosed: nil}
     state = walk(raw, 0, false, state)
 
     %{
@@ -170,11 +168,11 @@ defmodule InfluxElixir.Client.Local.InfluxQLShowParser do
   end
 
   defp walk(<<quote, rest::binary>>, at, _regex?, state) when quote in [?', ?"] do
-    literal(rest, quote, at + 1, [<<quote>>], state, :unterminated_string)
+    literal(rest, quote, at + 1, [<<quote>>], state)
   end
 
   defp walk(<<?/, rest::binary>>, at, true, state),
-    do: literal(rest, ?/, at + 1, ["/"], state, :unterminated_regex)
+    do: literal(rest, ?/, at + 1, ["/"], state)
 
   defp walk(<<op::binary-size(2), rest::binary>>, at, _regex?, state) when op in ["=~", "!~"],
     do: walk(rest, at + 2, true, put(state, op, op))
@@ -210,25 +208,21 @@ defmodule InfluxElixir.Client.Local.InfluxQLShowParser do
   # A string, quoted name or regular expression up to its closing delimiter.
   # A backslash escapes the byte after it inside a string or a quoted name,
   # only `\/` inside a regular expression. The inside is masked with `_`.
-  @spec literal(binary(), byte(), non_neg_integer(), iodata(), map(), atom()) :: map()
-  defp literal(<<>>, _closing, at, taken, state, kind) do
+  @spec literal(binary(), byte(), non_neg_integer(), iodata(), map()) :: map()
+  defp literal(<<>>, _closing, _at, taken, state) do
     inside = taken |> Enum.reverse() |> IO.iodata_to_binary()
     opening = binary_part(inside, 0, 1)
     body = binary_part(inside, 1, byte_size(inside) - 1)
-    state = put(state, inside, opening <> String.duplicate("_", byte_size(body)))
-
-    if state.bad,
-      do: state,
-      else: %{state | bad: kind, bad_at: at - byte_size(inside)}
+    put(state, inside, opening <> String.duplicate("_", byte_size(body)))
   end
 
-  defp literal(<<?\\, ?/, rest::binary>>, ?/, at, taken, state, kind),
-    do: literal(rest, ?/, at + 2, ["/", "\\" | taken], state, kind)
+  defp literal(<<?\\, ?/, rest::binary>>, ?/, at, taken, state),
+    do: literal(rest, ?/, at + 2, ["/", "\\" | taken], state)
 
-  defp literal(<<?\\, c, rest::binary>>, closing, at, taken, state, kind) when closing != ?/,
-    do: literal(rest, closing, at + 2, [<<c>>, "\\" | taken], state, kind)
+  defp literal(<<?\\, c, rest::binary>>, closing, at, taken, state) when closing != ?/,
+    do: literal(rest, closing, at + 2, [<<c>>, "\\" | taken], state)
 
-  defp literal(<<closing, rest::binary>>, closing, at, taken, state, _kind) do
+  defp literal(<<closing, rest::binary>>, closing, at, taken, state) do
     inside = [<<closing>> | taken] |> Enum.reverse() |> IO.iodata_to_binary()
     body = binary_part(inside, 1, byte_size(inside) - 2)
     opening = binary_part(inside, 0, 1)
@@ -236,8 +230,8 @@ defmodule InfluxElixir.Client.Local.InfluxQLShowParser do
     walk(rest, at + 1, false, put(state, inside, masked))
   end
 
-  defp literal(<<c, rest::binary>>, closing, at, taken, state, kind),
-    do: literal(rest, closing, at + 1, [<<c>> | taken], state, kind)
+  defp literal(<<c, rest::binary>>, closing, at, taken, state),
+    do: literal(rest, closing, at + 1, [<<c>> | taken], state)
 
   # ---------------------------------------------------------------------------
   # The statement

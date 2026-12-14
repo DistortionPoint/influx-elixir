@@ -118,9 +118,7 @@ defmodule InfluxElixir.Client.Local.SQLStatement do
   # reads them, each with the text it prints for one. A prefixed string is
   # printed with its prefix in capitals and its quotes undoubled; a hexadecimal
   # number as `X'<digits>'`.
-  @prefixed ~r/\A([Uu]&|[NEXBRnexbr])'((?:[^']|'')*)'/u
-  @dollar_string ~r/\A(?:\$\$.*?\$\$|\$([A-Za-z_]\w*)\$.*?\$\1\$)/su
-  @placeholder ~r/\A\$\w*/u
+  @prefixed ~r/\A([Uu]&|[NEXBRnexbr])'(.*)\z/su
   @at ~r/\A@@?[\p{L}\p{N}_$]*/u
   @hash ~r/\A(?:##|#\w*)/u
   @word ~r/\A[\p{L}_][\p{L}\p{N}_$]*/u
@@ -453,8 +451,7 @@ defmodule InfluxElixir.Client.Local.SQLStatement do
         &prefixed/1,
         &number/1,
         &quoted/1,
-        &simple(&1, @dollar_string),
-        &simple(&1, @placeholder),
+        &dollar/1,
         &simple(&1, @at),
         &simple(&1, @hash),
         &simple(&1, @word),
@@ -465,18 +462,47 @@ defmodule InfluxElixir.Client.Local.SQLStatement do
     )
   end
 
-  @spec prefixed(binary()) :: {:ok, binary()} | nil
+  @spec prefixed(binary()) :: {:ok, binary()} | :unknown | nil
   defp prefixed(rest) do
     case Regex.run(@prefixed, rest) do
-      [_all, prefix, body] ->
-        if String.upcase(prefix) == "E" and String.contains?(body, "\\"),
-          do: nil,
-          else: {:ok, String.upcase(prefix) <> "'" <> String.replace(body, "''", "'") <> "'"}
+      [_all, prefix, after_quote] ->
+        prefixed_string(String.upcase(prefix), after_quote)
 
       nil ->
         nil
     end
   end
+
+  defp prefixed_string("E", after_quote) do
+    case SQLLexer.escaped(after_quote) do
+      {:ok, decoded, _rest} -> {:ok, "E'" <> decoded <> "'"}
+      :error -> :unknown
+    end
+  end
+
+  defp prefixed_string(prefix, after_quote) do
+    case SQLIdentifiers.take_quoted(after_quote, ?') do
+      {:ok, raw_body, _after} -> {:ok, prefix <> SQLIdentifiers.printed_quoted(raw_body, ?')}
+      :error -> :unknown
+    end
+  end
+
+  @spec dollar(binary()) :: {:ok, binary()} | :unknown | nil
+  defp dollar(<<?$, rest::binary>>) do
+    case SQLIdentifiers.take_dollar(rest) do
+      {:ok, tag, body, _after_body} ->
+        delim = "$" <> tag <> "$"
+        {:ok, delim <> body <> delim}
+
+      {:unterminated, _tag} ->
+        :unknown
+
+      :placeholder ->
+        {:ok, "$" <> binary_part(rest, 0, SQLIdentifiers.span_length(rest))}
+    end
+  end
+
+  defp dollar(_rest), do: nil
 
   # A number as the tokenizer prints it (see `SQLIdentifiers.take_number/1`): as written, and
   # a hexadecimal one as `X'<digits>'`.

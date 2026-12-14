@@ -32,6 +32,7 @@ defmodule InfluxElixir.Client.Local.InfluxQLGroup do
   alias InfluxElixir.Client.Local.{
     Durations,
     InfluxQLBuckets,
+    InfluxQLCheck,
     InfluxQLError,
     InfluxQLLex,
     InfluxQLRegex,
@@ -213,14 +214,17 @@ defmodule InfluxElixir.Client.Local.InfluxQLGroup do
   end
 
   defp quoted(ctx, pos) do
-    rest = binary_part(ctx.text, pos, byte_size(ctx.text) - pos)
+    rest = binary_part(ctx.text, pos + 1, byte_size(ctx.text) - pos - 1)
 
-    case Regex.run(~q/^"(?:[^"\\]|\\.)*"/s, rest) do
-      [quoted] ->
-        name = InfluxQLText.unquote_ident(quoted)
-        dotted_or_named(ctx, name, pos + byte_size(quoted))
+    case InfluxQLCheck.skip_literal(rest, ?", pos + 1) do
+      {:ok, stop, _after} ->
+        inside = binary_part(ctx.text, pos + 1, stop - pos - 2)
+        dotted_or_named(ctx, InfluxQLText.unescape(inside), stop)
 
-      nil ->
+      {:invalid_escape, escape_at} ->
+        fail(ctx, :escape_name, escape_at, pos)
+
+      :unterminated ->
         fail(ctx, :unterminated_string, byte_size(ctx.whole) - ctx.at, pos)
     end
   end
@@ -379,8 +383,8 @@ defmodule InfluxElixir.Client.Local.InfluxQLGroup do
       rest =~ ~q/^now\s*\(/i ->
         {:error, "unsupported InfluxQL (GROUP BY time() offset of now())"}
 
-      match = Regex.run(~q/^'([^'\\]*)'/, rest) ->
-        timestamp_offset(ctx, every, pos, match)
+      String.starts_with?(rest, "'") ->
+        quoted_offset(ctx, every, pos, binary_part(rest, 1, byte_size(rest) - 1))
 
       true ->
         fail(ctx, :time_close, interval_stop)
@@ -390,8 +394,21 @@ defmodule InfluxElixir.Client.Local.InfluxQLGroup do
   # A quoted offset is a timestamp the planner reads: one it cannot read is its
   # error (after the whole statement has been read), one it can is not
   # answered.
-  defp timestamp_offset(ctx, every, pos, [quoted, content]) do
-    stop = pos + byte_size(quoted)
+  defp quoted_offset(ctx, every, pos, after_quote) do
+    case InfluxQLCheck.skip_literal(after_quote, ?', pos + 1) do
+      {:ok, stop, _after} ->
+        content = InfluxQLText.unescape(binary_part(ctx.text, pos + 1, stop - pos - 2))
+        timestamp_offset(ctx, every, stop, content)
+
+      {:invalid_escape, escape_at} ->
+        fail(ctx, :escape_string, escape_at, pos)
+
+      :unterminated ->
+        fail(ctx, :unterminated_string, byte_size(ctx.whole) - ctx.at, pos)
+    end
+  end
+
+  defp timestamp_offset(ctx, every, stop, content) do
     close = InfluxQLLex.skip_blanks(ctx.text, stop)
 
     cond do
@@ -399,6 +416,7 @@ defmodule InfluxElixir.Client.Local.InfluxQLGroup do
         fail(ctx, :time_close, stop)
 
       InfluxQLTime.classify(content) == :invalid ->
+        quoted = "'" <> content <> "'"
         {:ok, {:time, {every, {:invalid, InfluxQLError.offset_error(quoted)}}}, close + 1}
 
       true ->

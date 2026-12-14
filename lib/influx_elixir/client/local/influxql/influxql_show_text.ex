@@ -11,7 +11,13 @@ defmodule InfluxElixir.Client.Local.InfluxQLShowText do
   # from `ctx.clean`. Every position is a byte offset into the statement as
   # sent.
 
-  alias InfluxElixir.Client.Local.{InfluxQLError, InfluxQLLex, InfluxQLRegex, InfluxQLText}
+  alias InfluxElixir.Client.Local.{
+    InfluxQLCheck,
+    InfluxQLError,
+    InfluxQLLex,
+    InfluxQLRegex,
+    InfluxQLText
+  }
 
   require InfluxQLLex
 
@@ -20,8 +26,7 @@ defmodule InfluxElixir.Client.Local.InfluxQLShowText do
           raw: binary(),
           clean: binary(),
           masked: binary(),
-          size: non_neg_integer(),
-          bad: nil | {atom(), non_neg_integer()}
+          size: non_neg_integer()
         }
 
   @typedoc "A parse result: the spec read so far and where the next clause starts."
@@ -140,42 +145,25 @@ defmodule InfluxElixir.Client.Local.InfluxQLShowText do
     if InfluxQLText.reserved?(word), do: :none, else: {:ok, word, at + byte_size(word)}
   end
 
-  # A quoted name never closed is the lexer's error at the end of the text: the parser meets
-  # it only here, where it reads a name (verified: after a keyword or in a clause that wants
-  # something else the quote is no token, see `lexer_error/2`).
+  # A quoted name never closed is the lexer's error at the end of the text, and a backslash in
+  # it that escapes anything but `\`, `"` or `n` is the lexer's error at the character after the
+  # backslash: the parser meets it only here, where it reads a name (verified: after a keyword or
+  # in a clause that wants something else the quote is no token).
   defp quoted_name(ctx, at) do
-    case :binary.match(ctx.masked, "\"", scope: {at + 1, ctx.size - at - 1}) do
-      {close, 1} ->
-        inside = binary_part(ctx.clean, at + 1, close - at - 1)
+    rest = binary_part(ctx.clean, at + 1, ctx.size - at - 1)
 
-        case unescape(inside, at + 1, []) do
-          {:ok, name} -> {:ok, name, close + 1}
-          {:bad, pos} -> syntax_error(ctx, :escape_name, pos)
-        end
+    case InfluxQLCheck.skip_literal(rest, ?", at + 1) do
+      {:ok, stop, _after} ->
+        inside = binary_part(ctx.clean, at + 1, stop - at - 2)
+        {:ok, InfluxQLText.unescape(inside), stop}
 
-      :nomatch ->
+      {:invalid_escape, pos} ->
+        syntax_error(ctx, :escape_name, pos)
+
+      :unterminated ->
         syntax_error(ctx, :unterminated_string)
     end
   end
-
-  @doc """
-  The lexer's error for a string, quoted name or regular expression never closed that starts
-  at or after `from`, `nil` when there is none. The parser meets it only where it reads a
-  token there: in an expression (a `WHERE`), a name or a regular expression. Anywhere else the
-  quote is what the clause fails at (verified: `LIMIT 'x`, `ON 'x`, `SHOW 'x`, `m 'x`).
-  """
-  @spec lexer_error(ctx(), non_neg_integer()) :: {:error, {:engine, binary()}} | nil
-  def lexer_error(%{bad: {kind, start}} = ctx, from) when start >= from,
-    do: syntax_error(ctx, kind)
-
-  def lexer_error(_ctx, _from), do: nil
-
-  defp unescape(<<>>, _at, acc), do: {:ok, acc |> Enum.reverse() |> IO.iodata_to_binary()}
-  defp unescape(<<?\\, ?\\, rest::binary>>, at, acc), do: unescape(rest, at + 2, ["\\" | acc])
-  defp unescape(<<?\\, ?", rest::binary>>, at, acc), do: unescape(rest, at + 2, ["\"" | acc])
-  defp unescape(<<?\\, ?n, rest::binary>>, at, acc), do: unescape(rest, at + 2, ["\n" | acc])
-  defp unescape(<<?\\, _other, _rest::binary>>, at, _acc), do: {:bad, at + 1}
-  defp unescape(<<c, rest::binary>>, at, acc), do: unescape(rest, at + 1, [<<c>> | acc])
 
   # ---- a list of sources --------------------------------------------------------
 

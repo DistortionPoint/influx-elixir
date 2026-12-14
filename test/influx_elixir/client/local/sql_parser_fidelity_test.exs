@@ -1561,6 +1561,113 @@ defmodule InfluxElixir.Client.Local.SQLParserFidelityTest do
 
         assert show_db_err =~ "database name in from clause"
       end
+
+      assert {:error, %{status: 400, body: show_esc_str}} =
+               Local.query_influxql(
+                 conn,
+                 ~S|SHOW MEASUREMENTS WHERE host = 'a\xb'|,
+                 database: "test_db"
+               )
+
+      assert show_esc_str =~
+               ~S|invalid escape sequence, expected \\, \' or \n at pos 34|
+
+      assert {:error, %{status: 400, body: show_esc_name}} =
+               Local.query_influxql(
+                 conn,
+                 ~S|SHOW MEASUREMENTS WHERE "a\xb" = 1|,
+                 database: "test_db"
+               )
+
+      assert show_esc_name =~
+               ~S|invalid escape sequence, expected \\, \" or \n at pos 27|
+
+      assert {:error, %{status: 400, body: show_where_op_err}} =
+               Local.query_influxql(
+                 conn,
+                 "SHOW MEASUREMENTS WHERE n >== 1 AND s = 'a",
+                 database: "test_db"
+               )
+
+      assert show_where_op_err =~ "invalid conditional expression at pos 28"
+
+      assert {:error, %{status: 400, body: show_where_leftover_err}} =
+               Local.query_influxql(
+                 conn,
+                 "SHOW MEASUREMENTS WHERE n > 1 'a",
+                 database: "test_db"
+               )
+
+      assert show_where_leftover_err =~
+               ~S|invalid InfluxQL statement at pos 30. Parsing Error: Nom("'a", Tag)|
+
+      assert {:error, %{status: 400, body: group_esc_err}} =
+               Local.query_influxql(
+                 conn,
+                 ~S|SELECT count(v) FROM m GROUP BY "a\xb|,
+                 database: "test_db"
+               )
+
+      assert group_esc_err =~
+               ~S|invalid escape sequence, expected \\, \" or \n at pos 35|
+
+      assert {:error, %{status: 400, body: show_from_esc_err}} =
+               Local.query_influxql(
+                 conn,
+                 ~S|SHOW TAG KEYS FROM "a\_b|,
+                 database: "test_db"
+               )
+
+      assert show_from_esc_err =~
+               ~S|invalid escape sequence, expected \\, \" or \n at pos 22|
+
+      assert {:error, %{status: 400, body: group_offset_esc_err}} =
+               Local.query_influxql(
+                 conn,
+                 ~S|SELECT count(v) FROM m GROUP BY time(1h, 'a\'b')|,
+                 database: "test_db"
+               )
+
+      assert group_offset_esc_err =~ "GROUP BY time() with a timestamp offset"
+
+      assert {:error, %{status: 400, body: group_offset_bad_esc}} =
+               Local.query_influxql(
+                 conn,
+                 ~S|SELECT count(v) FROM m GROUP BY time(1h, 'a\xb')|,
+                 database: "test_db"
+               )
+
+      assert group_offset_bad_esc =~
+               ~S|invalid escape sequence, expected \\, \' or \n at pos 44|
+
+      assert {:error, %{status: 400, body: sql_e_stmt_err}} =
+               Local.query_sql(conn, ~S|E'a\nb' x|, database: "test_db")
+
+      assert sql_e_stmt_err =~ "Expected: an SQL statement, found: E'a\nb' at Line: 1, Column: 1"
+
+      assert {:error, %{status: 400, body: sql_dollar_stmt_err}} =
+               Local.query_sql(conn, "$1$a$1$ x", database: "test_db")
+
+      assert sql_dollar_stmt_err =~
+               "Expected: an SQL statement, found: $1$a$1$ at Line: 1, Column: 1"
+
+      assert {:error, %{status: 400, body: sql_split_dollar_err}} =
+               Local.query_sql(conn, "SELECT b$$ x y; SELECT 1", database: "test_db")
+
+      assert sql_split_dollar_err =~ "Expected: end of statement, found: y at Line: 1, Column: 14"
+
+      assert {:error, %{status: 400, body: sql_split_e_err}} =
+               Local.query_sql(conn, "SELECT 1e'a;b' x y", database: "test_db")
+
+      assert sql_split_e_err =~
+               "Expected: end of statement, found: E'a;b' at Line: 1, Column: 9"
+
+      assert {:ok, [%{"a$b" => 10, "v" => 10}, %{"a$b" => 20, "v" => 20}]} =
+               Local.query_sql(
+                 conn,
+                 "SELECT a$B.v AS a$B, a$b.v FROM m AS A$B ORDER BY a$b.v",
+                 database: "test_db"
+               )
     end
   end
 end

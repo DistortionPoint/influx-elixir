@@ -136,12 +136,20 @@ defmodule InfluxElixir.Client.Local.SQLTokenizer do
       <<?$, _after::binary>> ->
         split(sql, skip_dollar(sql, pos, rest), start, acc)
 
-      <<e, ?', body::binary>> when e in [?E, ?e] ->
-        if word_before?(sql, pos),
-          do: split(sql, pos + 1, start, acc),
-          else: split(sql, skip_escaped(sql, pos + 2, body), start, acc)
+      <<c::utf8, _after::binary>> ->
+        cond do
+          SQLIdentifiers.number_start?(rest) ->
+            {number, _after_num} = SQLIdentifiers.take_number(rest)
+            split(sql, pos + byte_size(number), start, acc)
 
-      _other ->
+          SQLIdentifiers.word_start?(c) ->
+            split(sql, skip_word(sql, pos, rest), start, acc)
+
+          true ->
+            split(sql, pos + byte_size(<<c::utf8>>), start, acc)
+        end
+
+      <<_byte, _after::binary>> ->
         split(sql, pos + 1, start, acc)
     end
   end
@@ -170,21 +178,24 @@ defmodule InfluxElixir.Client.Local.SQLTokenizer do
     end
   end
 
-  # A dollar-quoted string, or the position after a placeholder's `$`.
+  # A dollar-quoted string, or the position after a placeholder.
   defp skip_dollar(sql, pos, <<?$, after_dollar::binary>>) do
     case dollar_string(after_dollar) do
       {:ok, raw} -> pos + byte_size(raw)
-      :none -> pos + 1
+      :none -> pos + 1 + SQLIdentifiers.span_length(after_dollar)
       :bail -> byte_size(sql)
     end
   end
 
-  defp word_before?(_sql, 0), do: false
+  defp skip_word(sql, pos, rest) do
+    {word, after_word} = SQLIdentifiers.take_span(rest, true)
 
-  defp word_before?(sql, pos) do
-    case sql |> binary_part(0, pos) |> String.last() do
-      <<c::utf8>> -> SQLIdentifiers.word_char?(c)
-      _other -> false
+    case after_word do
+      <<?', body::binary>> when word in ["E", "e"] ->
+        skip_escaped(sql, pos + 2, body)
+
+      _other ->
+        pos + byte_size(word)
     end
   end
 

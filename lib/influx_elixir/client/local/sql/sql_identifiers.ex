@@ -68,8 +68,10 @@ defmodule InfluxElixir.Client.Local.SQLIdentifiers do
   @spec scan_token(binary(), iodata()) :: iodata()
   defp scan_token(<<c::utf8, rest::binary>> = sql, acc) do
     if word_start?(c) do
-      {word, rest} = take_span(sql)
-      scan(rest, [String.downcase(word, :ascii) | acc])
+      {word, rest} = take_span(sql, true)
+      down = String.downcase(word, :ascii)
+      folded = if String.contains?(down, "$"), do: [?", down, ?"], else: down
+      scan(rest, [folded | acc])
     else
       scan(rest, [<<c::utf8>> | acc])
     end

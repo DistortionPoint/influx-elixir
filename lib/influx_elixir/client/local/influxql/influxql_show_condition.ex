@@ -10,7 +10,7 @@ defmodule InfluxElixir.Client.Local.InfluxQLShowCondition do
 
   import InfluxElixir.Client.Local.InfluxQLBlankRegex, only: [sigil_q: 2]
 
-  alias InfluxElixir.Client.Local.{InfluxQLCheck, InfluxQLLex}
+  alias InfluxElixir.Client.Local.{InfluxQLCheck, InfluxQLLex, InfluxQLText}
   alias InfluxElixir.Client.Local.InfluxQLShowText, as: Text
 
   @cond_end ~q/\b(?:LIMIT|OFFSET|SLIMIT|SOFFSET|GROUP|ORDER|FILL)\b|;/i
@@ -31,12 +31,9 @@ defmodule InfluxElixir.Client.Local.InfluxQLShowCondition do
       to = condition_end(ctx, from)
       text = ctx.clean |> binary_part(from, to - from) |> InfluxQLLex.trim_trailing_blanks()
 
-      cond do
-        text == "" -> :none
-        # The lexer meets a string never closed anywhere in an expression.
-        error = Text.lexer_error(ctx, from) -> error
-        true -> condition(ctx, text, from + byte_size(text), spec)
-      end
+      if text == "",
+        do: :none,
+        else: condition(ctx, text, {at, from, from + byte_size(text)}, spec)
     end
   end
 
@@ -51,8 +48,22 @@ defmodule InfluxElixir.Client.Local.InfluxQLShowCondition do
     end
   end
 
-  defp condition(ctx, text, to, spec) do
-    case InfluxQLCheck.settle([InfluxQLCheck.check_where(ctx.raw, 0, ctx.masked, text)]) do
+  defp condition(ctx, text, {at, from, to}, spec) do
+    masked_rest = binary_part(ctx.masked, at, ctx.size - at)
+    where_clean = InfluxQLText.blank_range(ctx.clean, 0, from)
+
+    lexer =
+      case InfluxQLCheck.lexer_error(where_clean, nil) do
+        {:lexer, start, _error} = lex when start < to -> lex
+        _none -> nil
+      end
+
+    checks = [
+      lexer,
+      InfluxQLCheck.check_where(ctx.raw, at, masked_rest, text)
+    ]
+
+    case InfluxQLCheck.settle(checks, ctx.clean) do
       :ok -> {:ok, %{spec | where: text}, to}
       {:error, _engine} = error -> error
     end

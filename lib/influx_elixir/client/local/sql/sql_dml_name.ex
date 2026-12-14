@@ -78,11 +78,8 @@ defmodule InfluxElixir.Client.Local.SQLDmlName do
 
   @doc "A name as the engine prints it."
   @spec quote_ident(binary()) :: binary()
-  def quote_ident(name) do
-    if Regex.match?(~r/\A[a-z_][a-z0-9_]*\z/, name),
-      do: name,
-      else: SQLLiteral.quote_identifier(name)
-  end
+  def quote_ident(""), do: ~s|""|
+  def quote_ident(name), do: SQLLiteral.render_identifier(name)
 
   @doc "A name written in a statement (its text and whether it was quoted), as printed."
   @spec quote_name({binary(), boolean()} | binary()) :: binary()

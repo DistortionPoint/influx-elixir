@@ -446,7 +446,7 @@ defmodule InfluxElixir.Client.Local.InfluxQLCheck do
   def unknown_zone?(whole, at) do
     text = binary_part(whole, at, byte_size(whole) - at)
 
-    case Regex.run(~q/\Atz\s*\(\s*'([^']*)'/i, text) do
+    case Regex.run(~q/\Atz\s*\(\s*'((?:[^'\\]|\\.)*)'/i, text) do
       [_call, zone] -> zone != "UTC"
       nil -> false
     end
@@ -459,7 +459,9 @@ defmodule InfluxElixir.Client.Local.InfluxQLCheck do
   @spec broken_tz?(binary(), non_neg_integer()) :: boolean()
   def broken_tz?(whole, at) do
     text = binary_part(whole, at, byte_size(whole) - at)
-    Regex.match?(~q/\Atz\s*\(/i, text) and not Regex.match?(~q/\Atz\s*\(\s*'[^']*'\s*\)/i, text)
+
+    Regex.match?(~q/\Atz\s*\(/i, text) and
+      not Regex.match?(~q/\Atz\s*\(\s*'(?:[^'\\]|\\.)*'\s*\)/i, text)
   end
 
   @doc "The refusal of a `tz()` clause with a clause behind it, from `at`."
@@ -688,15 +690,16 @@ defmodule InfluxElixir.Client.Local.InfluxQLCheck do
           {:ok, non_neg_integer(), binary()}
           | {:invalid_escape, non_neg_integer()}
           | :unterminated
-  defp skip_literal(<<?\\, escaped, rest::binary>>, closing, at)
-       when escaped in [?\\, ?n] or escaped == closing,
-       do: skip_literal(rest, closing, at + 2)
+  @doc false
+  def skip_literal(<<?\\, escaped, rest::binary>>, closing, at)
+      when escaped in [?\\, ?n] or escaped == closing,
+      do: skip_literal(rest, closing, at + 2)
 
-  defp skip_literal(<<?\\, _rest::binary>>, _closing, at), do: {:invalid_escape, at + 1}
+  def skip_literal(<<?\\, _rest::binary>>, _closing, at), do: {:invalid_escape, at + 1}
 
-  defp skip_literal(<<closing, rest::binary>>, closing, at), do: {:ok, at + 1, rest}
-  defp skip_literal(<<_byte, rest::binary>>, closing, at), do: skip_literal(rest, closing, at + 1)
-  defp skip_literal(<<>>, _closing, _at), do: :unterminated
+  def skip_literal(<<closing, rest::binary>>, closing, at), do: {:ok, at + 1, rest}
+  def skip_literal(<<_byte, rest::binary>>, closing, at), do: skip_literal(rest, closing, at + 1)
+  def skip_literal(<<>>, _closing, _at), do: :unterminated
 
   defp escape_kind(?'), do: :escape_string
   defp escape_kind(?"), do: :escape_name

@@ -23,6 +23,7 @@ defmodule InfluxElixir.Client.Local.SQLSchema do
     SQLParser,
     SQLPredicate,
     SQLSelect,
+    SQLTable,
     SQLWhere
   }
 
@@ -411,8 +412,7 @@ defmodule InfluxElixir.Client.Local.SQLSchema do
   defp suggestion(_clause, _ref, _query, _listed), do: nil
 
   @spec relation_field?(binary()) :: boolean()
-  defp relation_field?(field),
-    do: not String.starts_with?(field, "\"") and String.contains?(field, ".")
+  defp relation_field?(field), do: SQLTable.dotted_reference?(field)
 
   @spec bare_name(SQLExpr.column_ref()) :: binary()
   defp bare_name({:qualified, _relation, name}), do: SQLLiteral.unquoted(name)
