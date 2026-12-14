@@ -195,9 +195,13 @@ defmodule InfluxElixir.Client.Local.InfluxQLSelectCheck do
   # the one after `AS`), as zeros byte for byte (an operand that is no name).
   @spec mask_regex_columns(binary()) :: binary()
   defp mask_regex_columns(text) do
-    Regex.replace(~q/(?:\A|[,(]|\bAS)\s*\/((?:[^\/\\]|\\.)+)\//i, text, fn all, body ->
-      String.replace(all, "/" <> body <> "/", String.duplicate("0", byte_size(body) + 2))
-    end)
+    Regex.replace(
+      ~q/(?:\A|[,(]|\bAS)\s*(?:(?:[A-Za-z_]\w*|"_*")\s*\.\s*)*\/((?:[^\/\\]|\\.)+)\//i,
+      text,
+      fn all, body ->
+        String.replace(all, "/" <> body <> "/", String.duplicate("0", byte_size(body) + 2))
+      end
+    )
   end
 
   # An operator is binary when an operand stands before it.

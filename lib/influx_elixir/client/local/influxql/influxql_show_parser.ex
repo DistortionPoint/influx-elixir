@@ -182,7 +182,7 @@ defmodule InfluxElixir.Client.Local.InfluxQLShowParser do
   defp walk(<<c, rest::binary>>, at, regex?, state) when InfluxQLLex.is_blank(c),
     do: walk(rest, at + 1, regex?, put(state, <<c>>, <<c>>))
 
-  defp walk(<<c, rest::binary>>, at, _regex?, state) when c in [?,, ?=],
+  defp walk(<<c, rest::binary>>, at, _regex?, state) when c in [?,, ?=, ?.],
     do: walk(rest, at + 1, true, put(state, <<c>>, <<c>>))
 
   defp walk(<<c, _rest::binary>> = text, at, _regex?, state)

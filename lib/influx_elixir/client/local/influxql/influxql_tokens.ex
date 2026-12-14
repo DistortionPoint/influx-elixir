@@ -244,9 +244,9 @@ defmodule InfluxElixir.Client.Local.InfluxQLTokens do
           {:ok, list()} | {:syntax_error, atom(), binary()} | {:error, binary()}
   defp lex(<<?', rest::binary>>, acc) do
     {content, rest} = take_until(rest, ?', [])
-    # InfluxQL escapes a quote with a backslash, SQL by doubling it.
+
     operand_token(
-      {:str, content |> InfluxQLText.unescape() |> String.replace("'", "''")},
+      {:str, InfluxQLText.unescape(content)},
       rest,
       acc
     )

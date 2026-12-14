@@ -234,6 +234,13 @@ defmodule InfluxElixir.Client.Local.InfluxQLShowText do
       at_byte(ctx, at + 1) == "." ->
         qualifiers(ctx, at + 1, parts + 1)
 
+      at_byte(ctx, at + 1) == "/" and parts < 3 ->
+        with {:ok, _regex, to} <- regex_at(ctx, at + 1) do
+          if at_byte(ctx, to) == ".",
+            do: {:error, "unsupported InfluxQL (a qualified name that does not end in a name)"},
+            else: {:ok, {:unavailable, qualifier_message(parts + 1)}, to}
+        end
+
       true ->
         case name_at(ctx, at + 1) do
           {:ok, _name, to} -> qualifiers(ctx, to, parts + 1)

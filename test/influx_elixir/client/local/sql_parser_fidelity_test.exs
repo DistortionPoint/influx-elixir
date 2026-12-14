@@ -1525,6 +1525,42 @@ defmodule InfluxElixir.Client.Local.SQLParserFidelityTest do
                Local.check_sql(
                  "SELECT `v` AS having FROM m OFFSET 1 ROWS FETCH FIRST 5 ROWS ONLY"
                )
+
+      assert {:error, %{status: 400, body: bad_time_err}} =
+               Local.query_influxql(
+                 conn,
+                 ~S|SELECT v FROM m WHERE time > 'a\'b'|,
+                 database: "test_db"
+               )
+
+      assert bad_time_err =~ "the time 'a'b' in a form the double does not read"
+
+      assert {:ok,
+              [%{"iox::measurement" => "m", "v" => 20}, %{"iox::measurement" => "m", "v" => 10}]} =
+               Local.query_influxql(
+                 conn,
+                 ~S|SELECT v FROM test_db.autogen.m, test_db.autogen./^m;a--b$/|,
+                 database: "test_db"
+               )
+
+      assert {:error, %{status: 405, body: show_rp_err}} =
+               Local.query_influxql(
+                 conn,
+                 "SHOW TAG KEYS FROM rp./a;b--c/",
+                 database: "test_db"
+               )
+
+      assert show_rp_err =~ "retention policy in from clause"
+
+      for show_db_sql <- [
+            "SHOW TAG KEYS FROM db.rp./a;b--c/",
+            "SHOW TAG KEYS FROM db../a;b--c/"
+          ] do
+        assert {:error, %{status: 405, body: show_db_err}} =
+                 Local.query_influxql(conn, show_db_sql, database: "test_db")
+
+        assert show_db_err =~ "database name in from clause"
+      end
     end
   end
 end
