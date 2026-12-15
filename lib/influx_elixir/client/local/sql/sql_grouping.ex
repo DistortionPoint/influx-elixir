@@ -257,7 +257,7 @@ defmodule InfluxElixir.Client.Local.SQLGrouping do
   `:unrenderable`. It is the text of the group error's list, but for `count(*)`, which the
   planner has aliased: `count(Int64(1)) AS count(*)`.
   """
-  @spec filter_term(SQLParser.select_column(), binary()) :: binary() | :unrenderable
+  @spec filter_term(SQLParser.select_column(), binary() | nil) :: binary() | :unrenderable
   def filter_term({:count_star, _alias}, _table), do: "count(Int64(1)) AS count(*)"
 
   def filter_term(column, table) do
@@ -277,8 +277,10 @@ defmodule InfluxElixir.Client.Local.SQLGrouping do
       else: {:ok, Enum.reject(terms, &is_nil/1)}
   end
 
-  @spec aggregate_term(SQLParser.select_column(), binary()) :: binary() | nil | :unrenderable
+  @spec aggregate_term(SQLParser.select_column(), binary() | nil) ::
+          binary() | nil | :unrenderable
   defp aggregate_term({:count_star, _alias}, _table), do: "count(Int64(1))"
+  defp aggregate_term({:count_distinct, _column, _alias}, nil), do: :unrenderable
 
   defp aggregate_term({:count_distinct, column, _alias}, table),
     do: "count(DISTINCT #{table}.#{column})"

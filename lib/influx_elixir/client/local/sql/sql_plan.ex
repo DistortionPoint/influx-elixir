@@ -237,11 +237,17 @@ defmodule InfluxElixir.Client.Local.SQLPlan do
 
     if is_binary(type) and type not in ["Boolean", "Null"] and typed?(target, columns) and
          not unbound?(target) do
-      filter_text(target, query.measurement, type)
+      filter_text(target, filter_qualifier(query), type)
     else
       :ok
     end
   end
+
+  # The table qualifier the planner prints on columns in a filter error, or `nil` when a
+  # `CROSS JOIN` leaves the column's side of the join unknown.
+  @spec filter_qualifier(SQLParser.parsed_query()) :: binary() | nil
+  defp filter_qualifier(%{cross_join: nil, qualifier: qualifier}), do: qualifier
+  defp filter_qualifier(_joined_query), do: nil
 
   # The planner checks that a filter is a boolean by the type of its predicate and ignores the
   # error when it cannot type it (`Filter::try_new`), which it cannot when the predicate holds a
@@ -272,17 +278,17 @@ defmodule InfluxElixir.Client.Local.SQLPlan do
   @spec having_filter(
           SQLWhere.tree() | nil,
           %{binary() => binary() | :unrenderable},
-          binary(),
+          binary() | nil,
           %{binary() => binary()}
         ) :: :ok | {:error, failure()}
-  defp having_filter({:leaf, {:truthy_expr, {:expr, expr}, _nil}}, names, measurement, scope) do
+  defp having_filter({:leaf, {:truthy_expr, {:expr, expr}, _nil}}, names, qualifier, scope) do
     type = SQLExprType.type_of(expr, scope, SQLTyped.new(), :plan)
 
     # A predicate the planner cannot type is left to the type coercion, which finds the error
     # in it, as for a `WHERE` (see `filter_error/3`).
     if is_binary(type) and type not in ["Boolean", "Null"] and typed?({:expr, expr}, scope) and
          not unbound?({:expr, expr}) do
-      case having_text(expr, names, measurement) do
+      case having_text(expr, names, qualifier) do
         :unrenderable ->
           {:error,
            SQLError.refusal(
@@ -298,14 +304,14 @@ defmodule InfluxElixir.Client.Local.SQLPlan do
     end
   end
 
-  defp having_filter(_nodes, _names, _measurement, _scope), do: :ok
+  defp having_filter(_nodes, _names, _qualifier, _scope), do: :ok
 
   # The engine's text of a `HAVING`'s expression: an aggregate, or the name of a select item
   # that is one, as the planner names it (`names`; a name the double cannot word refuses it).
-  @spec having_text(SQLExpr.t(), %{binary() => binary() | :unrenderable}, binary()) ::
+  @spec having_text(SQLExpr.t(), %{binary() => binary() | :unrenderable}, binary() | nil) ::
           binary() | :unrenderable
-  defp having_text(expr, names, measurement) do
-    expr |> SQLAggExpr.name_aggregates(names) |> SQLExpr.render(measurement, :display)
+  defp having_text(expr, names, qualifier) do
+    expr |> SQLAggExpr.name_aggregates(names) |> SQLExpr.render(qualifier, :display)
   catch
     :unrenderable -> :unrenderable
   end
@@ -317,13 +323,13 @@ defmodule InfluxElixir.Client.Local.SQLPlan do
           %{binary() => binary()}
         ) :: {non_neg_integer(), plan_context(), term()}
   defp with_columns(
-         {rank, context, {:aggs, aggs, {:filter, tree, names, outputs, measurement}}},
+         {rank, context, {:aggs, aggs, {:filter, tree, names, outputs, qualifier}}},
          types
        ) do
     aliases =
       for {name, text} <- outputs, not is_map_key(types, name), into: %{}, do: {name, text}
 
-    {rank, context, {:aggs, aggs, {:filter, tree, Map.merge(names, aliases), measurement}}}
+    {rank, context, {:aggs, aggs, {:filter, tree, Map.merge(names, aliases), qualifier}}}
   end
 
   defp with_columns(check, _types), do: check
@@ -359,14 +365,16 @@ defmodule InfluxElixir.Client.Local.SQLPlan do
     end
   end
 
-  @spec filter_text({:expr, SQLExpr.t()} | {:column, binary()}, binary(), binary()) ::
+  @spec filter_text({:expr, SQLExpr.t()} | {:column, binary()}, binary() | nil, binary()) ::
           :ok | {:error, failure()}
-  defp filter_text(target, measurement, type) do
-    text =
+  defp filter_text(target, qualifier, type) do
+    expr =
       case target do
-        {:column, column} -> "#{measurement}.#{column}"
-        {:expr, expr} -> SQLExpr.render(expr, measurement, :display)
+        {:column, column} -> {:field, column}
+        {:expr, inner} -> inner
       end
+
+    text = SQLExpr.render(expr, qualifier, :display)
 
     decimal_guard({:error, SQLPredicate.non_boolean_error(text, type)})
   catch
@@ -501,25 +509,25 @@ defmodule InfluxElixir.Client.Local.SQLPlan do
 
   defp having_items(%{having: %{nodes: nodes, tree: tree, aggs: aggs}} = query) do
     parts = for item <- SQLPlanItems.items(nodes), not match?({:agg_ref, _name}, item), do: item
+    qualifier = filter_qualifier(query)
 
     filter =
-      {:filter, tree, filter_names(aggs, query.measurement), filter_outputs(query),
-       query.measurement}
+      {:filter, tree, filter_names(aggs, qualifier), filter_outputs(query, qualifier), qualifier}
 
     for item <- parts ++ logical_parts(tree) ++ [filter], do: {:having, {:aggs, aggs, item}}
   end
 
   # The engine's text of the aggregates a `HAVING` names, and of the select items it may name.
-  @spec filter_names([{binary(), SQLSelect.column()}], binary()) ::
+  @spec filter_names([{binary(), SQLSelect.column()}], binary() | nil) ::
           %{binary() => binary() | :unrenderable}
-  defp filter_names(aggs, measurement),
-    do:
-      Map.new(aggs, fn {name, column} -> {name, SQLGrouping.filter_term(column, measurement)} end)
+  defp filter_names(aggs, qualifier),
+    do: Map.new(aggs, fn {name, column} -> {name, SQLGrouping.filter_term(column, qualifier)} end)
 
-  @spec filter_outputs(SQLParser.parsed_query()) :: [{binary(), binary() | :unrenderable}]
-  defp filter_outputs(query) do
+  @spec filter_outputs(SQLParser.parsed_query(), binary() | nil) ::
+          [{binary(), binary() | :unrenderable}]
+  defp filter_outputs(query, qualifier) do
     for column <- query.select_columns || [] do
-      {SQLSelect.column_output(column), SQLGrouping.filter_term(column, query.measurement)}
+      {SQLSelect.column_output(column), SQLGrouping.filter_term(column, qualifier)}
     end
   end
 

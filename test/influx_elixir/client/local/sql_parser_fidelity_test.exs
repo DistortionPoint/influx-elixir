@@ -1668,6 +1668,55 @@ defmodule InfluxElixir.Client.Local.SQLParserFidelityTest do
                  "SELECT a$B.v AS a$B, a$b.v FROM m AS A$B ORDER BY a$b.v",
                  database: "test_db"
                )
+
+      assert {:error, %{status: 400, body: where_alias_filter_err}} =
+               Local.query_sql(
+                 conn,
+                 "SELECT v FROM m AS t WHERE v + 1",
+                 database: "test_db"
+               )
+
+      assert where_alias_filter_err =~
+               "Cannot create filter with non-boolean predicate 't.v + Int64(1)' returning Int64"
+
+      assert {:error, %{status: 400, body: where_schema_filter_err}} =
+               Local.query_sql(
+                 conn,
+                 "SELECT v FROM iox.m WHERE v",
+                 database: "test_db"
+               )
+
+      assert where_schema_filter_err =~
+               "Cannot create filter with non-boolean predicate 'iox.m.v' returning Int64"
+
+      assert {:error, %{status: 400, body: having_alias_filter_err}} =
+               Local.query_sql(
+                 conn,
+                 "SELECT sum(v) AS s FROM m AS t HAVING sum(v) + s",
+                 database: "test_db"
+               )
+
+      assert having_alias_filter_err =~
+               "Cannot create filter with non-boolean predicate 'sum(t.v) + sum(t.v)' returning Int64"
+
+      assert {:error, %{status: 400, body: join_where_filter_err}} =
+               Local.query_sql(
+                 conn,
+                 "SELECT m.v, b.w FROM m CROSS JOIN b WHERE w + 1",
+                 database: "test_db"
+               )
+
+      assert join_where_filter_err =~ "Client.Local:"
+
+      assert {:error, %{status: 400, body: join_having_filter_err}} =
+               Local.query_sql(
+                 conn,
+                 "SELECT count(DISTINCT w) AS c FROM m CROSS JOIN b HAVING c + 1",
+                 database: "test_db"
+               )
+
+      assert join_having_filter_err =~
+               "Client.Local: a HAVING that is an expression of no boolean type"
     end
   end
 end

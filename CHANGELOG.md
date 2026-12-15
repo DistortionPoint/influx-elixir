@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **`Client.Local.SQLPlan` and `Client.Local.SQLGrouping` formatted non-boolean `WHERE` and `HAVING` filter errors with `query.measurement` instead of `query.qualifier` (`SELECT v FROM m AS t WHERE v + 1`, `SELECT v FROM iox.m WHERE v`, `SELECT sum(v) AS s FROM m AS t HAVING sum(v) + s`, `SELECT m.v, b.w FROM m CROSS JOIN b WHERE w + 1`, `SELECT count(DISTINCT w) AS c FROM m CROSS JOIN b HAVING c + 1`).**
+  `SQLPlan.filter_error/3`, `SQLPlan.having_items/1`, and `SQLPlan.filter_outputs/2` now use `SQLPlan.filter_qualifier/1` (`query.qualifier` for single-table queries, or `nil` for `CROSS JOIN`), `SQLPlan.filter_text/3` renders bare `{:column, column}` predicates through `SQLExpr.render/3`, and `SQLGrouping.filter_term/2` and `SQLGrouping.aggregate_term/2` accept a `nil` table qualifier and return `:unrenderable` when a joined query's `HAVING` aggregate references a table column.
+
 ## [0.1.80] - 2026-12-14
 
 ### Fixed
