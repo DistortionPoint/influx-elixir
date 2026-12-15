@@ -454,7 +454,7 @@ defmodule InfluxElixir.Client.Local.SQLParser do
 
       true ->
         with {:ok, query} <- parse_aggregate_select(split, sql, qualifier, :allowed) do
-          {_order_by, error} = parse_distinct_order_by(plain || [], split.table, rest)
+          {_order_by, error} = parse_distinct_order_by(plain || [], qualifier, rest)
           {:ok, %{query | distinct_rows: true, plan_error: error || query.plan_error}}
         end
     end
@@ -606,20 +606,27 @@ defmodule InfluxElixir.Client.Local.SQLParser do
   # must appear in select list" (verified). Several missing columns are
   # listed run together, with no separator (`pp.pricepp.name`), and an
   # expression is listed as the columns it reads.
-  @spec parse_distinct_order_by([binary()], binary(), binary()) ::
+  @spec parse_distinct_order_by([binary()], binary() | nil, binary()) ::
           {order_by(), SQLError.t() | nil}
-  defp parse_distinct_order_by(columns, table, rest) do
+  defp parse_distinct_order_by(columns, qualifier, rest) do
     order_by = SQLClauses.order_by(rest)
 
     case Enum.flat_map(order_by, &unselected_columns(&1, columns)) do
       [] ->
         {order_by, nil}
 
+      _missing when is_nil(qualifier) ->
+        {order_by,
+         SQLError.refusal(
+           "SELECT DISTINCT over a CROSS JOIN with an ORDER BY column not in the select list: " <>
+             "which side of the join qualifies the column is not tracked"
+         )}
+
       missing ->
         {order_by,
          SQLError.planning(
            "For SELECT DISTINCT, ORDER BY expressions " <>
-             Enum.map_join(missing, &"#{table}.#{SQLExpr.ref_text(&1)}") <>
+             Enum.map_join(missing, &"#{qualifier}.#{SQLExpr.ref_text(&1)}") <>
              " must appear in select list"
          )}
     end
@@ -665,7 +672,7 @@ defmodule InfluxElixir.Client.Local.SQLParser do
           {:ok, parsed_query()} | {:error, map()}
   defp build_distinct_query(columns, measurement, rest, qualifier) do
     with {:ok, where, tree} <- SQLWhere.parsed(rest) do
-      {order_by, error} = parse_distinct_order_by(columns, qualifier || measurement, rest)
+      {order_by, error} = parse_distinct_order_by(columns, qualifier, rest)
 
       {:ok,
        new_query(measurement, where, rest,

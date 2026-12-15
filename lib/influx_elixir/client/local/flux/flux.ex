@@ -689,13 +689,38 @@ defmodule InfluxElixir.Client.Local.Flux do
     |> Options.map_ok(fn text ->
       case Regex.run(~r/^\s*([A-Za-z_]\w*)\s*\((.*)\)\s*$/s, text) do
         [_full, name, args] ->
-          {:ok, {name, args}}
+          if balanced_args?(args, 0, false),
+            do: {:ok, {name, args}},
+            else: {:error, "Client.Local: unsupported Flux expression: #{String.trim(text)}"}
 
         nil ->
           {:error, "Client.Local: unsupported Flux expression: #{String.trim(text)}"}
       end
     end)
   end
+
+  @spec balanced_args?(binary(), non_neg_integer(), boolean()) :: boolean()
+  defp balanced_args?("", depth, quoted), do: depth == 0 or quoted
+
+  defp balanced_args?(<<"\\", _c, rest::binary>>, depth, true),
+    do: balanced_args?(rest, depth, true)
+
+  defp balanced_args?(<<"\"", rest::binary>>, depth, quoted),
+    do: balanced_args?(rest, depth, not quoted)
+
+  defp balanced_args?(<<_c, rest::binary>>, depth, true),
+    do: balanced_args?(rest, depth, true)
+
+  defp balanced_args?(<<c, rest::binary>>, depth, false) when c in [?(, ?[],
+    do: balanced_args?(rest, depth + 1, false)
+
+  defp balanced_args?(<<c, _rest::binary>>, 0, false) when c in [?), ?]], do: false
+
+  defp balanced_args?(<<c, rest::binary>>, depth, false) when c in [?), ?]],
+    do: balanced_args?(rest, depth - 1, false)
+
+  defp balanced_args?(<<_c, rest::binary>>, depth, false),
+    do: balanced_args?(rest, depth, false)
 
   @spec parse_from([{binary(), binary()}]) ::
           {:ok, binary(), [{binary(), binary()}]} | {:error, binary()}
@@ -825,11 +850,10 @@ defmodule InfluxElixir.Client.Local.Flux do
   @spec named_args(binary(), binary(), [binary()]) ::
           {:ok, %{binary() => binary()}} | {:error, binary()}
   defp named_args(args, function, allowed) do
+    raw_pairs = if String.trim(args) == "", do: [], else: split_top_level(args, ",")
+
     pairs =
-      args
-      |> split_top_level(",")
-      |> Enum.reject(&(String.trim(&1) == ""))
-      |> Enum.map(fn pair ->
+      Enum.map(raw_pairs, fn pair ->
         case Regex.run(~r/\A\s*([A-Za-z_]\w*)\s*:\s*(.*)\z/s, pair) do
           [_full, key, value] -> {key, String.trim(value)}
           nil -> {String.trim(pair), ""}
@@ -839,6 +863,9 @@ defmodule InfluxElixir.Client.Local.Flux do
     keys = Enum.map(pairs, &elem(&1, 0))
 
     cond do
+      "" in keys ->
+        {:error, "Client.Local: unsupported #{function}(): #{args}"}
+
       repeated = List.first(keys -- Enum.uniq(keys)) ->
         {:error, "duplicate keyword parameter specified: \"#{repeated}\""}
 

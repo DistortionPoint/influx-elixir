@@ -1717,6 +1717,70 @@ defmodule InfluxElixir.Client.Local.SQLParserFidelityTest do
 
       assert join_having_filter_err =~
                "Client.Local: a HAVING that is an expression of no boolean type"
+
+      assert {:error, %{status: 400, body: distinct_having_alias_err}} =
+               Local.query_sql(
+                 conn,
+                 "SELECT DISTINCT host FROM m AS t GROUP BY host, v HAVING count(*) > 0 ORDER BY v",
+                 database: "test_db"
+               )
+
+      assert distinct_having_alias_err =~
+               "For SELECT DISTINCT, ORDER BY expressions t.v must appear in select list"
+
+      assert {:error, %{status: 400, body: distinct_having_schema_err}} =
+               Local.query_sql(
+                 conn,
+                 "SELECT DISTINCT host FROM iox.m GROUP BY host, v HAVING count(*) > 0 ORDER BY v",
+                 database: "test_db"
+               )
+
+      assert distinct_having_schema_err =~
+               "For SELECT DISTINCT, ORDER BY expressions iox.m.v must appear in select list"
+
+      assert {:error, %{status: 400, body: distinct_join_order_err}} =
+               Local.query_sql(
+                 conn,
+                 "SELECT DISTINCT m.host FROM m CROSS JOIN b ORDER BY b.w",
+                 database: "test_db"
+               )
+
+      assert distinct_join_order_err =~
+               "Client.Local: SELECT DISTINCT over a CROSS JOIN with an ORDER BY column not in the select list"
+
+      assert {:error, %{status: 405, body: distinct_on_having_err}} =
+               Local.query_sql(
+                 conn,
+                 "SELECT DISTINCT ON (host) v FROM m HAVING count(*) > 0",
+                 database: "test_db"
+               )
+
+      assert distinct_on_having_err =~
+               "DISTINCT ON expressions with GROUP BY, aggregation or window functions are not supported "
+
+      {:ok, v2} = Local.start(databases: ["b"], profile: :v2)
+      on_exit(fn -> Local.stop(v2) end)
+
+      assert {:error, %{status: 400, body: flux_empty_comma_err}} =
+               Local.query_flux(v2, ~S[from(bucket: "b") |> range(start: 0) |> yield(,)])
+
+      assert flux_empty_comma_err =~ "Client.Local: unsupported yield(): ,"
+
+      assert {:error, %{status: 400, body: flux_leading_comma_err}} =
+               Local.query_flux(v2, ~S[from(bucket: "b") |> range(start: 0) |> limit(, n: 1)])
+
+      assert flux_leading_comma_err =~ "Client.Local: unsupported limit(): , n: 1"
+
+      assert {:error, %{status: 400, body: flux_unbalanced_err}} =
+               Local.query_flux(v2, ~S[from(bucket: "b") |> range(start: 0) |> count())])
+
+      assert flux_unbalanced_err =~ "Client.Local: unsupported Flux expression: count())"
+
+      assert {:error, %{status: 400, body: flux_early_close_err}} =
+               Local.query_flux(v2, ~S[from(bucket: "b") |> range(start: 0) |> count() + sum()])
+
+      assert flux_early_close_err =~
+               "Client.Local: unsupported Flux expression: count() + sum()"
     end
   end
 end
