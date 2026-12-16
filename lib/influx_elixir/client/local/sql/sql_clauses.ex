@@ -38,8 +38,8 @@ defmodule InfluxElixir.Client.Local.SQLClauses do
 
   @limit_start SQLLimit.start_source()
 
-  @group_clause ~r/(?i)(\bGROUP\s+BY\s+)(.+?)(?<=\S)(?=\s+HAVING\b|\s+ORDER\b|\s+#{@limit_start}|\s*$)/su
-  @order_clause ~r/(?i)(\bORDER\s+BY\s+)(.+?)(?<=\S)(?=\s+#{@limit_start}|\s*$)/su
+  @group_clause ~r/(?i)((?<![\w$."])GROUP\s+BY\s+)(.+?)(?<=\S)(?=\s+HAVING\b|\s+ORDER\b|\s+#{@limit_start}|\s*$)/su
+  @order_clause ~r/(?i)((?<![\w$."])ORDER\s+BY\s+)(.+?)(?<=\S)(?=\s+#{@limit_start}|\s*$)/su
 
   @doc """
   An expression of an `ORDER BY` with each name that is a select item's output name read as
@@ -489,7 +489,10 @@ defmodule InfluxElixir.Client.Local.SQLClauses do
   """
   @spec order_by(binary()) :: order_by()
   def order_by(rest) do
-    case SQLMask.run(~r/(?i)ORDER\s+BY\s+(.+?)(?<=\S)\s*(?:\b#{@limit_start}.*)?$/su, rest) do
+    case SQLMask.run(
+           ~r/(?i)(?<![\w$."])ORDER\s+BY\s+(.+?)(?<=\S)\s*(?:#{@limit_start}.*)?$/su,
+           rest
+         ) do
       [_full_match, list] ->
         list
         |> SQLMask.split_commas()

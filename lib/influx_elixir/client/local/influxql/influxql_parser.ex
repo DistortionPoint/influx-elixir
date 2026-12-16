@@ -41,8 +41,8 @@ defmodule InfluxElixir.Client.Local.InfluxQLParser do
   @spec unsupported() :: [{Regex.t(), binary()}]
   defp unsupported do
     [
-      {~q/\bINTO\b/i, "INTO"},
-      {~q/\bFROM\s*\(/i, "subqueries"},
+      {~q/(?<![\w$])INTO\b/i, "INTO"},
+      {~q/(?<![\w$])FROM\s*\(/i, "subqueries"},
       {~q/(?<![A-Za-z_\d])\d+(?:\.\d+)?FROM(?![\w])/i, "a number directly against FROM"},
       {~q/(?<![A-Za-z_\d])\d+(?:\.\d+)?AS(?![\w])/i, "a number directly against AS"}
     ]

@@ -1781,6 +1781,54 @@ defmodule InfluxElixir.Client.Local.SQLParserFidelityTest do
 
       assert flux_early_close_err =~
                "Client.Local: unsupported Flux expression: count() + sum()"
+
+      assert {:ok, [%{"c" => "a", "a" => 10}]} =
+               Local.query_sql(
+                 conn,
+                 "SELECT coalesce($from, 'x') AS c, $and a FROM m WHERE v = $having AND v = $limit + 1 AND host = $select AND host = $join AND host = $union FETCH $1 ROWS ONLY",
+                 database: "test_db",
+                 params: %{
+                   "from" => "a",
+                   "and" => 10,
+                   "having" => 20,
+                   "limit" => 19,
+                   "select" => "a",
+                   "join" => "a",
+                   "union" => "a",
+                   "1" => 5
+                 }
+               )
+
+      assert SQLRewrite.into?("SELECT $from, $as INTO t2 FROM m")
+      refute SQLRewrite.into?("SELECT $into FROM m")
+
+      assert SQLRewrite.apply("SHOW COLUMNS FROM (m)") == "SHOW COLUMNS FROM (m)"
+
+      assert {:error, %{status: 400, body: show_paren_err}} =
+               Local.query_sql(conn, "SHOW COLUMNS FROM (m)", database: "test_db")
+
+      assert show_paren_err =~ "Client.Local: unsupported SQL: show columns from (m)"
+
+      assert {:error, %{status: 400, body: unicode_str_err}} =
+               Local.query_sql(conn, "SELECT 1 U&'a' z", database: "test_db")
+
+      assert unicode_str_err =~
+               "Client.Local: unsupported column: 1 u&'a' z"
+
+      assert {:error, %{status: 400, body: non_prefix_letter_err}} =
+               Local.query_sql(conn, "SELECT 1 Q'a' z", database: "test_db")
+
+      assert non_prefix_letter_err ==
+               ~S[SQL error: ParserError("Expected: end of statement, found: 'a' at Line: 1, Column: 11")]
+
+      assert {:error, %{status: 400, body: iql_into_param_err}} =
+               Local.query_influxql(
+                 conn,
+                 "SELECT v FROM m WHERE host = $into AND v = $and",
+                 database: "test_db"
+               )
+
+      assert iql_into_param_err =~ "a bind parameter in a condition"
     end
   end
 end

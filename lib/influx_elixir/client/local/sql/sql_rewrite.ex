@@ -39,7 +39,7 @@ defmodule InfluxElixir.Client.Local.SQLRewrite do
   @doc "Whether the statement (a plain `SELECT`, once `SQLSyntax` has read it) has an `INTO`."
   @spec into?(binary()) :: boolean()
   def into?(sql) do
-    String.valid?(sql) and Regex.match?(~r/\binto\b/i, sql) and
+    String.valid?(sql) and Regex.match?(~r/(?<![\w$])into\b/i, sql) and
       sql |> tokens([]) |> without_into() |> elem(1)
   end
 
@@ -56,7 +56,7 @@ defmodule InfluxElixir.Client.Local.SQLRewrite do
       |> select_all()
       |> offset_rows()
       |> fetch()
-      |> from_lists(0, [], [])
+      |> from_lists(0, [], [], [])
       |> Enum.map_join(fn {_kind, text} -> text end)
     else
       sql
@@ -87,15 +87,27 @@ defmodule InfluxElixir.Client.Local.SQLRewrite do
     end
   end
 
+  defp tokens(<<?$, after_dollar::binary>> = text, acc) do
+    case SQLIdentifiers.span_length(after_dollar) do
+      0 ->
+        tokens(after_dollar, [{:symbol, "$"} | acc])
+
+      len ->
+        placeholder = binary_part(text, 0, len + 1)
+        rest = binary_part(after_dollar, len, byte_size(after_dollar) - len)
+        tokens(rest, [{:other, placeholder} | acc])
+    end
+  end
+
   defp tokens(<<c::utf8, _rest::binary>> = text, acc) do
     cond do
-      SQLIdentifiers.word_start?(c) ->
-        {word, rest} = SQLIdentifiers.take_span(text, true)
-        tokens(rest, [{:word, word} | acc])
-
       SQLIdentifiers.number_start?(text) ->
         {number, rest} = SQLIdentifiers.take_number(text)
         tokens(rest, [{:other, number} | acc])
+
+      SQLIdentifiers.word_start?(c) ->
+        {word, rest} = SQLIdentifiers.take_span(text, true)
+        tokens(rest, [{:word, word} | acc])
 
       true ->
         symbol =
@@ -331,11 +343,7 @@ defmodule InfluxElixir.Client.Local.SQLRewrite do
   defp offset_rows([]), do: []
 
   defp offset_count({:other, number} = token, rest),
-    do: if(Regex.match?(~r/\A\d/, number), do: {:ok, [token], rest}, else: :error)
-
-  defp offset_count({:symbol, "$"} = dollar, [{kind, _name} = name | rest])
-       when kind in [:word, :other],
-       do: {:ok, [dollar, name], rest}
+    do: if(Regex.match?(~r/\A(?:\d|\$\w)/, number), do: {:ok, [token], rest}, else: :error)
 
   defp offset_count(_token, _rest), do: :error
 
@@ -367,10 +375,10 @@ defmodule InfluxElixir.Client.Local.SQLRewrite do
   defp clause?(tokens) do
     case Enum.drop_while(tokens, &space?/1) do
       [{:word, word} | _more] ->
-        String.upcase(word) in ~w(FIRST NEXT ROW ROWS)
+        String.upcase(word) in ~w(FIRST NEXT ROW ROWS TRUE FALSE NULL)
 
-      [{kind, text} | _more] ->
-        kind == :string or (kind == :other and Regex.match?(~r/\A\d/, text))
+      [{kind, _text} | _more] ->
+        kind in [:other, :string]
 
       [] ->
         false
@@ -394,9 +402,6 @@ defmodule InfluxElixir.Client.Local.SQLRewrite do
       [{:word, word} | rest] ->
         if String.upcase(word) in ~w(TRUE FALSE NULL), do: rest, else: tokens
 
-      [{:symbol, "$"}, {kind, _name} | rest] when kind in [:word, :other] ->
-        rest
-
       _other ->
         tokens
     end
@@ -417,44 +422,60 @@ defmodule InfluxElixir.Client.Local.SQLRewrite do
   # ---------------------------------------------------------------------------
 
   # `depths` are the parenthesis depths of the `FROM` lists being read, the innermost first.
-  @spec from_lists([token()], non_neg_integer(), [non_neg_integer()], [token()]) :: [token()]
-  defp from_lists([], _depth, _depths, acc), do: Enum.reverse(acc)
+  @spec from_lists(
+          [token()],
+          non_neg_integer(),
+          [non_neg_integer()],
+          [non_neg_integer()],
+          [token()]
+        ) :: [token()]
+  defp from_lists([], _depth, _selects, _depths, acc), do: Enum.reverse(acc)
 
-  defp from_lists([{:symbol, "("} = open | rest], depth, depths, acc),
-    do: from_lists(rest, depth + 1, depths, [open | acc])
+  defp from_lists([{:symbol, "("} = open | rest], depth, selects, depths, acc),
+    do: from_lists(rest, depth + 1, selects, depths, [open | acc])
 
-  defp from_lists([{:symbol, ")"} = close | rest], depth, depths, acc),
-    do: from_lists(rest, max(depth - 1, 0), Enum.reject(depths, &(&1 >= depth)), [close | acc])
+  defp from_lists([{:symbol, ")"} = close | rest], depth, selects, depths, acc) do
+    from_lists(
+      rest,
+      max(depth - 1, 0),
+      Enum.reject(selects, &(&1 >= depth)),
+      Enum.reject(depths, &(&1 >= depth)),
+      [close | acc]
+    )
+  end
 
-  defp from_lists([{:symbol, ","} | rest], depth, [depth | _more] = depths, acc),
+  defp from_lists([{:symbol, ","} | rest], depth, selects, [depth | _more] = depths, acc),
     do:
-      from_lists(unparenthesized(rest), depth, depths, [
+      from_lists(unparenthesized(rest), depth, selects, depths, [
         {:word, "CROSS JOIN"},
         {:space, " "} | acc
       ])
 
-  defp from_lists([{:word, word} = token | rest], depth, depths, acc) do
+  defp from_lists([{:word, word} = token | rest], depth, selects, depths, acc) do
     case String.upcase(word) do
+      "SELECT" ->
+        from_lists(rest, depth, [depth | selects], depths, [token | acc])
+
       "FROM" ->
-        if distinct_before?(acc) do
-          from_lists(rest, depth, depths, [token | acc])
+        if depth not in selects or distinct_before?(acc) do
+          from_lists(rest, depth, selects, depths, [token | acc])
         else
-          from_lists(unparenthesized(rest), depth, [depth | depths], [token | acc])
+          from_lists(unparenthesized(rest), depth, selects, [depth | depths], [token | acc])
         end
 
       "JOIN" ->
-        from_lists(unparenthesized(rest), depth, depths, [token | acc])
+        from_lists(unparenthesized(rest), depth, selects, depths, [token | acc])
 
       upper when upper in @from_ends ->
-        from_lists(rest, depth, Enum.reject(depths, &(&1 == depth)), [token | acc])
+        from_lists(rest, depth, selects, Enum.reject(depths, &(&1 == depth)), [token | acc])
 
       _other ->
-        from_lists(rest, depth, depths, [token | acc])
+        from_lists(rest, depth, selects, depths, [token | acc])
     end
   end
 
-  defp from_lists([token | rest], depth, depths, acc),
-    do: from_lists(rest, depth, depths, [token | acc])
+  defp from_lists([token | rest], depth, selects, depths, acc),
+    do: from_lists(rest, depth, selects, depths, [token | acc])
 
   # The `FROM` of `IS [NOT] DISTINCT FROM` starts no list.
   @spec distinct_before?([token()]) :: boolean()

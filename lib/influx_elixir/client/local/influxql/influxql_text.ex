@@ -283,8 +283,8 @@ defmodule InfluxElixir.Client.Local.InfluxQLText do
   @spec clause_ranks() :: %{binary() => non_neg_integer()}
   def clause_ranks, do: @clause_ranks
 
-  @open_operand ~q/(?:[-+*=<>(,~!]|(?<![_\/])\/|\b(?:AND|OR))\s*$/i
-  @fill_call ~q/(?<![\w])fill\s*\(/i
+  @open_operand ~q/(?:[-+*=<>(,~!]|(?<![_\/])\/|(?<![\w$])(?:AND|OR))\s*$/i
+  @fill_call ~q/(?<![\w$])fill\s*\(/i
 
   @doc """
   Matches a masked text that ends where an operand is wanted: after an operator, a sign, a

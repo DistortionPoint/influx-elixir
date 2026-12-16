@@ -31,8 +31,8 @@ defmodule InfluxElixir.Client.Local.SQLDistinctOn do
   def check_grouping(nil, _sql, _columns), do: :ok
 
   def check_grouping(_on, sql, columns) do
-    if SQLSelect.aggregate_call?(columns) or SQLMask.match?(~r/\bGROUP\s+BY\b/iu, sql) or
-         (SQLMask.match?(~r/\bHAVING\b/iu, sql) and SQLSelect.aggregate_call?(sql)) do
+    if SQLSelect.aggregate_call?(columns) or SQLMask.match?(~r/(?<![\w$."])GROUP\s+BY\b/iu, sql) or
+         (SQLMask.match?(~r/(?<![\w$."])HAVING\b/iu, sql) and SQLSelect.aggregate_call?(sql)) do
       {:error,
        SQLError.not_implemented(
          "DISTINCT ON expressions with GROUP BY, aggregation or window functions are not supported "

@@ -69,7 +69,8 @@ defmodule InfluxElixir.Client.Local.InfluxQLGroup do
   @spec extract(binary(), non_neg_integer(), binary()) ::
           {:none | {:ok, t()} | {:error, term()}, binary(), binary()}
   def extract(whole, at, masked_rest) do
-    with [{from, length}] <- Regex.run(~q/\bGROUP\s+BY(?![\w])/i, masked_rest, return: :index),
+    with [{from, length}] <-
+           Regex.run(~q/(?<![\w$])GROUP\s+BY(?![\w])/i, masked_rest, return: :index),
          true <- plain_before?(binary_part(masked_rest, 0, from)),
          text = binary_part(whole, at, byte_size(masked_rest)),
          start = from + length,
@@ -94,7 +95,7 @@ defmodule InfluxElixir.Client.Local.InfluxQLGroup do
   defp plain_before?(before) do
     cond do
       before =~ ~q/^\s*$/ -> true
-      before =~ ~q/\b(?:ORDER|S?LIMIT|S?OFFSET)\b/i -> false
+      before =~ ~q/(?<![\w$])(?:ORDER|S?LIMIT|S?OFFSET)\b/i -> false
       # A `fill()` before it ends the clauses `GROUP BY` may follow: what comes after is left
       # over (see `InfluxQLCheck.cut_where/2`).
       before =~ InfluxQLText.fill_call() -> false

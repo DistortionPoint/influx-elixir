@@ -92,8 +92,8 @@ defmodule InfluxElixir.Client.Local.SQLSelect do
                          )
 
   # A call to an aggregate, or to an InfluxQL-only selector.
-  @aggregate_call ~r/(?i)(?<![\w."])(?:#{@aggregate_alternation})\s*\(/u
-  @influxql_call ~r/(?i)(?<![\w."])(?:#{Enum.join(Map.keys(@influxql_only_functions), "|")})\s*\(/u
+  @aggregate_call ~r/(?i)(?<![\w$."])(?:#{@aggregate_alternation})\s*\(/u
+  @influxql_call ~r/(?i)(?<![\w$."])(?:#{Enum.join(Map.keys(@influxql_only_functions), "|")})\s*\(/u
 
   # A column name: a word, or a quoted identifier.
   @name ~S{(\w+|"(?:[^"]|"")*")}
@@ -115,7 +115,7 @@ defmodule InfluxElixir.Client.Local.SQLSelect do
   def aggregate_query?(sql) do
     masked = SQLMask.mask(sql)
 
-    Regex.match?(~r/(?i)(?<![\w."])DATE_BIN\s*\(|\bGROUP\s+BY\b|\bHAVING\b/u, masked) or
+    Regex.match?(~r/(?i)(?<![\w$."])(?:DATE_BIN\s*\(|GROUP\s+BY\b|HAVING\b)/u, masked) or
       Regex.match?(@aggregate_call, masked) or Regex.match?(@influxql_call, masked)
   end
 
@@ -258,7 +258,7 @@ defmodule InfluxElixir.Client.Local.SQLSelect do
   @spec expression_end?(binary()) :: boolean()
   defp expression_end?(body) do
     String.valid?(body) and
-      case Regex.run(~r/(?<![\w"'])(\w+)\z/, SQLMask.mask(body)) do
+      case Regex.run(~r/(?<![\w$"'])(\w+)\z/, SQLMask.mask(body)) do
         [_full, last] -> String.upcase(last) not in @continuations
         nil -> true
       end

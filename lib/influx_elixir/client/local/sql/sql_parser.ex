@@ -435,7 +435,7 @@ defmodule InfluxElixir.Client.Local.SQLParser do
   end
 
   @spec having?(binary()) :: boolean()
-  defp having?(rest), do: SQLMask.match?(~r/(?i)\bHAVING\b/u, rest)
+  defp having?(rest), do: SQLMask.match?(~r/(?i)(?<![\w$."])HAVING\b/u, rest)
 
   # `SELECT DISTINCT a, b FROM t GROUP BY ... HAVING ...`: the groups the `HAVING` keeps
   # (with its checks), then the distinct rows of them, then `ORDER BY` and `LIMIT`. A
@@ -467,7 +467,7 @@ defmodule InfluxElixir.Client.Local.SQLParser do
   # called `offset` or `over` (both fine on the engine) is not mistaken for
   # one; string literals are blanked first so `note = 'select from join'`
   # is not either.
-  @unsupported_construct ~r/(?i)\b(JOIN|UNION|EXCEPT|INTERSECT)\b|\b(OVER)\s*\(|\b(ROLLUP|CUBE)\s*\(|\b(GROUPING)\s+SETS\b|\bFROM\s*\(\s*(VALUES)\b/u
+  @unsupported_construct ~r/(?i)(?<![\w$."])(?:(JOIN|UNION|EXCEPT|INTERSECT)\b|(OVER)\s*\(|(ROLLUP|CUBE)\s*\(|(GROUPING)\s+SETS\b|FROM\s*\(\s*(VALUES)\b)/u
   @clause_keywords ~w(WHERE GROUP HAVING ORDER LIMIT OFFSET)
 
   @spec check_clauses(binary()) :: {:ok, split()} | {:error, term()}
@@ -503,7 +503,7 @@ defmodule InfluxElixir.Client.Local.SQLParser do
   # otherwise be read as a string literal.
   @spec check_single_select(binary(), binary()) :: :ok | {:error, term()}
   defp check_single_select(scannable, sql) do
-    if length(Regex.scan(~r/(?i)\bSELECT\b/u, scannable)) > 1,
+    if length(Regex.scan(~r/(?i)(?<![\w$."])SELECT\b/u, scannable)) > 1,
       do: {:error, SQLError.refusal("unsupported SQL construct SUBQUERY: #{sql}")},
       else: :ok
   end

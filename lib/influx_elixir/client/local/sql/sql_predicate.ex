@@ -316,7 +316,7 @@ defmodule InfluxElixir.Client.Local.SQLPredicate do
             expression_clause({:is_bool, expr, String.upcase(value) == "TRUE", negated != ""})
 
           {:error, _reason} = error ->
-            if SQLMask.match?(~r/\b(?:BETWEEN|DISTINCT\s+FROM)\b/iu, operand),
+            if SQLMask.match?(~r/(?<![\w$."])(?:BETWEEN|DISTINCT\s+FROM)\b/iu, operand),
               do: :nomatch,
               else: error
         end

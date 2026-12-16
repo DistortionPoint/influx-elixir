@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **`Client.Local.SQLRewrite` tokenized `$name` placeholders as `{:symbol, "$"}, {:word, name}` (`SELECT coalesce($from, 'x') FROM m`, `SELECT $from, $as INTO t2 FROM m`), failed to strip `FETCH` clauses with placeholder, boolean/null, or leading-dot quantities (`FETCH $1 ROWS ONLY`, `FETCH TRUE ROWS ONLY`), and unwrapped parenthesized arguments after `FROM` outside `SELECT` queries (`SHOW COLUMNS FROM (m)`), `Client.Local.SQLTokenizer.word/4` tokenized `U&'...'` / `u&'...'` unicode string literals as `U & '...'` (`SELECT 1 U&'a' z`, `UPDATE main SET v = U&'a'`) while bailing on non-prefix 1-letter identifiers before `'...'` (`SELECT 1 Q'a' z`), and `Client.Local` SQL and InfluxQL keyword boundary regexes matched `$keyword` parameter names (`$having`, `$limit`, `$offset`, `$select`, `$join`, `$union`, `$except`, `$intersect`, `$where`, `$group`, `$order`, `$between`, `$and`, `$or`, `$into`, `$from`).**
+  `SQLRewrite.tokens/2` now emits `$name` placeholders as single `{:other, placeholder}` tokens, `SQLRewrite.clause?/1` and `SQLRewrite.skip_quantity/1` accept `:other`, `:string`, and `TRUE`/`FALSE`/`NULL` quantities, and `SQLRewrite.from_lists/5` tracks active `SELECT` parenthesis depths so `FROM (t)` and comma-separated `FROM` lists are only rewritten inside `SELECT` queries, `SQLTokenizer.word/4` returns `:bail` on `U&'...'` / `u&'...'` and restricts 1-letter string prefixes to `E`/`e` and `@string_prefixes` (`N`, `n`, `X`, `x`, `B`, `b`, `R`, `r`), and `SQLAggExpr`, `SQLClauses`, `SQLDistinctOn`, `SQLLimit`, `SQLParser`, `SQLPredicate`, `SQLQualifier`, `SQLSelect`, `SQLWhere`, `InfluxQLGroup`, `InfluxQLParser`, and `InfluxQLText` anchor keyword regexes against preceding `$` characters.
+
 ## [0.1.81] - 2026-12-15
 
 ### Fixed

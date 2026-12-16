@@ -24,7 +24,7 @@ defmodule InfluxElixir.Client.Local.SQLLimit do
   # What starts a LIMIT or OFFSET clause (rather than a column of that name):
   # a number, or NULL. A name after them is the engine's schema error, a
   # negative or fractional number its own, all answered by `check/2`.
-  @start "(?:LIMIT|OFFSET)\\s+(?:-?\\.?[0-9]|NULL\\b|\\$)"
+  @start "(?<![\\w$.\"])(?:LIMIT|OFFSET)\\s+(?:-?\\.?[0-9]|NULL\\b|\\$)"
 
   @limit_keywords ~w(ASC DESC NULLS LIMIT OFFSET AND OR NOT IS IN LIKE ILIKE BETWEEN AS)
 
@@ -81,7 +81,7 @@ defmodule InfluxElixir.Client.Local.SQLLimit do
   defp scan(rest) do
     if String.valid?(rest) do
       found =
-        ~r/(?i)(?<![\w.])(LIMIT|OFFSET)\s+(\S+)/u
+        ~r/(?i)(?<![\w$."])(LIMIT|OFFSET)\s+(\S+)/u
         |> Regex.scan(SQLMask.mask(rest), return: :index)
         |> Enum.map(fn [{start, _len}, keyword, token] ->
           {start,
@@ -239,11 +239,11 @@ defmodule InfluxElixir.Client.Local.SQLLimit do
 
   @doc "The LIMIT of the text after the table: a count, a `$name` or `nil`."
   @spec limit(binary()) :: clause()
-  def limit(rest), do: count(~r/(?i)(?<![\w.])LIMIT\s+(?:([0-9]+)|\$(\w+))/su, rest)
+  def limit(rest), do: count(~r/(?i)(?<![\w$."])LIMIT\s+(?:([0-9]+)|\$(\w+))/su, rest)
 
   @doc "The OFFSET of the text after the table: a count, a `$name` or `nil`."
   @spec offset(binary()) :: clause()
-  def offset(rest), do: count(~r/(?i)(?<![\w.])OFFSET\s+(?:([0-9]+)|\$(\w+))/su, rest)
+  def offset(rest), do: count(~r/(?i)(?<![\w$."])OFFSET\s+(?:([0-9]+)|\$(\w+))/su, rest)
 
   @spec count(Regex.t(), binary()) :: clause()
   defp count(pattern, rest) do

@@ -313,7 +313,9 @@ defmodule InfluxElixir.Client.Local.SQLTokenizer do
   end
 
   # A one-letter word directly before a quote prefixes a string: `E'..'` is read (it prints
-  # decoded, `E'a'b'` for `E'a''b'`), `N'..'` and the others are not.
+  # decoded, `E'a'b'` for `E'a''b'`), `N'..'`, `U&'..'` and the others are not.
+  @string_prefixes ~w(N n X x B b R r)
+
   @spec word(binary(), pos_integer(), pos_integer(), tokens()) :: result()
   defp word(text, line, col, acc) do
     {literal, after_word} = SQLIdentifiers.take_span(text, true)
@@ -322,10 +324,12 @@ defmodule InfluxElixir.Client.Local.SQLTokenizer do
       char = not_a_letter(literal) ->
         {:unread, char}
 
-      String.length(literal) == 1 and String.starts_with?(after_word, "'") ->
-        if literal in ["E", "e"],
-          do: escape_string(text, after_word, line, col, acc),
-          else: :bail
+      literal in ["E", "e"] and String.starts_with?(after_word, "'") ->
+        escape_string(text, after_word, line, col, acc)
+
+      (literal in @string_prefixes and String.starts_with?(after_word, "'")) or
+          (literal in ["U", "u"] and String.starts_with?(after_word, "&'")) ->
+        :bail
 
       true ->
         emit(text, literal, :word, line, col, acc)
