@@ -12,7 +12,14 @@ defmodule InfluxElixir.Client.Local.SQLDmlName do
   #   * a qualified name that only differs from a field by case says so
   #     (`Column names are case sensitive. You can use double quotes ...`)
 
-  alias InfluxElixir.Client.Local.{SQLDml, SQLError, SQLLiteral, SQLTable, SQLTokenizer}
+  alias InfluxElixir.Client.Local.{
+    SQLDml,
+    SQLError,
+    SQLIdentifiers,
+    SQLLiteral,
+    SQLTable,
+    SQLTokenizer
+  }
 
   @typep token :: SQLTokenizer.token()
 
@@ -39,11 +46,18 @@ defmodule InfluxElixir.Client.Local.SQLDmlName do
 
   @doc false
   @spec part(atom(), binary()) :: binary()
-  def part(:word, printed), do: String.downcase(printed)
+  def part(:word, printed), do: String.downcase(printed, :ascii)
   def part(kind, printed) when kind in [:quoted, :string], do: unquote_token(printed)
 
-  @doc "The text between the quotes of a `:quoted` or `:string` token."
+  @doc "The text between the quotes of a `:quoted`, `:string`, or string `:literal` token."
   @spec unquote_token(binary()) :: binary()
+  def unquote_token("E'" <> rest), do: binary_part(rest, 0, byte_size(rest) - 1)
+
+  def unquote_token("$" <> after_dollar) do
+    {:ok, _tag, body, _after_body} = SQLIdentifiers.take_dollar(after_dollar)
+    body
+  end
+
   def unquote_token(printed), do: binary_part(printed, 1, byte_size(printed) - 2)
 
   @doc """

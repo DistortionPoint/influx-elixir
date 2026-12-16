@@ -336,8 +336,8 @@ defmodule InfluxElixir.Client.Local.SQLDmlItem do
   @spec number(binary()) :: binary() | :unknown
   def number(text) do
     cond do
-      Regex.match?(~r/\A-?[0-9]+\z/, text) -> integer(String.to_integer(text), text)
-      Regex.match?(~r/\A-?[0-9]+(\.[0-9]+)?([eE][+-]?[0-9]+)?\z/, text) -> float(text)
+      SQLLiteral.integer?(text) -> integer(String.to_integer(text), text)
+      SQLLiteral.float?(text) -> float(text)
       true -> :unknown
     end
   end
@@ -349,9 +349,9 @@ defmodule InfluxElixir.Client.Local.SQLDmlItem do
 
   @spec float(binary()) :: binary() | :unknown
   defp float(text) do
-    case SQLLiteral.safe_float_parse(text) do
-      {value, ""} -> "Float64(" <> Format.render_decimal(value) <> ")"
-      _unreadable -> :unknown
+    case SQLLiteral.float_value(text) do
+      value when is_float(value) -> "Float64(" <> Format.render_decimal(value) <> ")"
+      :nonfinite -> :unknown
     end
   end
 

@@ -1829,6 +1829,69 @@ defmodule InfluxElixir.Client.Local.SQLParserFidelityTest do
                )
 
       assert iql_into_param_err =~ "a bind parameter in a condition"
+
+      assert {:ok, [%{"from" => "a", "where" => 2, "limit" => 4}]} =
+               Local.query_sql(
+                 conn,
+                 "SELECT $from AS \"from\", $where AS \"where\", $limit + 1 AS \"limit\"",
+                 database: "test_db",
+                 params: %{"from" => "a", "where" => 2, "limit" => 3}
+               )
+
+      assert {:error,
+              %{
+                status: 400,
+                body:
+                  "Error during planning: Cannot create filter with non-boolean predicate 'Int64(1)' returning Int64"
+              }} =
+               Local.query_sql(conn, "UPDATE m SET v = 1 WHERE 1L", database: "test_db")
+
+      assert {:error,
+              %{
+                status: 400,
+                body:
+                  "Error during planning: Cannot create filter with non-boolean predicate 'Float64(0.5)' returning Float64"
+              }} =
+               Local.query_sql(conn, "UPDATE m SET v = 1 WHERE .5", database: "test_db")
+
+      assert {:error,
+              %{
+                status: 400,
+                body:
+                  ~S[Error during planning: Cannot create filter with non-boolean predicate 'Utf8("hello")' returning Utf8]
+              }} =
+               Local.query_sql(conn, "UPDATE m SET v = 1 WHERE $$hello$$", database: "test_db")
+
+      assert {:error,
+              %{
+                status: 400,
+                body: "Error during planning: DML not supported: Insert Into"
+              }} =
+               Local.query_sql(
+                 conn,
+                 "INSERT INTO m (host, v) SELECT $$hello$$, 1L",
+                 database: "test_db"
+               )
+
+      assert {:error,
+              %{
+                status: 400,
+                body:
+                  ~S[Error during planning: Projections require unique expression names but the expression "Utf8("hello")" at position 0 and "Utf8("hello")" at position 1 have the same name. Consider aliasing ("AS") one of them.]
+              }} =
+               Local.query_sql(
+                 conn,
+                 "INSERT INTO m (host, v) SELECT $$hello$$, E'hello'",
+                 database: "test_db"
+               )
+
+      assert {:error,
+              %{
+                status: 500,
+                body:
+                  ~S[Schema error: No field named "fÉ". Valid fields are m.".a", m."99", m."a""b", m.host, m.time, m.v.]
+              }} =
+               Local.query_sql(conn, "UPDATE m SET v = FÉ", database: "test_db")
     end
   end
 end

@@ -61,7 +61,7 @@ defmodule InfluxElixir.Client.Local.SQLNoFrom do
   defp scan(masked, at, depth, word, clause) do
     <<byte>> = binary_part(masked, at, 1)
 
-    if SQLIdentifiers.word_byte?(byte) do
+    if SQLIdentifiers.word_byte?(byte) or byte in [?$, ?.] do
       scan(masked, at + 1, depth, word || at, clause)
     else
       case word_end(masked, word, at, depth, clause) do

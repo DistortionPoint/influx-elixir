@@ -207,7 +207,7 @@ defmodule InfluxElixir.Client.Local.SQLDmlExpr do
 
   @spec alias_word([token()]) :: parsed(binary() | nil)
   defp alias_word([{:word, _p, "AS", _l, _c}, {:word, printed, _u, _l2, _c2} | rest]),
-    do: {:ok, String.downcase(printed), rest}
+    do: {:ok, String.downcase(printed, :ascii), rest}
 
   defp alias_word([{:word, _p, "AS", _l, _c}, {:quoted, printed, _u, _l2, _c2} | rest]),
     do: quoted_alias(printed, rest)
@@ -222,7 +222,7 @@ defmodule InfluxElixir.Client.Local.SQLDmlExpr do
     do: {:refuse, "an update that goes on with #{String.downcase(upper)}"}
 
   defp alias_word([{:word, printed, _u, _l, _c} | rest]),
-    do: {:ok, String.downcase(printed), rest}
+    do: {:ok, String.downcase(printed, :ascii), rest}
 
   # A string beside the table is read as its alias (verified: `UPDATE main 'a' SET v = 1`).
   defp alias_word([{kind, printed, _u, _l, _c} | rest]) when kind in [:quoted, :string],
@@ -852,7 +852,8 @@ defmodule InfluxElixir.Client.Local.SQLDmlExpr do
   defp like(left, [{:word, _p, keyword, _l, _c} | rest], negated, precedence) do
     with {:ok, pattern, rest} <- subexpr(rest, precedence) do
       case rest do
-        [{:word, _p2, "ESCAPE", _l2, _c2}, {:string, escape, _u, _l3, _c3} | more] ->
+        [{:word, _p2, "ESCAPE", _l2, _c2}, {kind, escape, _u, _l3, _c3} | more]
+        when kind == :string or (kind == :literal and binary_part(escape, 0, 2) != "X'") ->
           {:ok, {:like, left, pattern, negated, keyword, SQLDmlName.unquote_token(escape)}, more}
 
         [{:word, _p2, "ESCAPE", _l2, _c2}, {:eof, _p3, _u3, _l3, _c3} = eof | _more] ->
@@ -906,7 +907,8 @@ defmodule InfluxElixir.Client.Local.SQLDmlExpr do
   end
 
   @spec prefix([token()]) :: parsed(ast())
-  defp prefix([{:number, printed, _u, _l, _c} | rest]), do: {:ok, {:num, printed}, rest}
+  defp prefix([{:number, printed, _u, _l, _c} | rest]),
+    do: {:ok, {:num, String.trim_trailing(printed, "L")}, rest}
 
   defp prefix([{:string, printed, _u, _l, _c} | rest]),
     do: {:ok, {:str, SQLDmlName.unquote_token(printed)}, rest}
@@ -914,7 +916,8 @@ defmodule InfluxElixir.Client.Local.SQLDmlExpr do
   defp prefix([{:literal, "X'" <> _digits, _u, _l, _c} | _rest]),
     do: {:refuse, "a hexadecimal string"}
 
-  defp prefix([{:literal, _printed, _u, _l, _c} | rest]), do: {:ok, {:str, "x"}, rest}
+  defp prefix([{:literal, printed, _u, _l, _c} | rest]),
+    do: {:ok, {:str, SQLDmlName.unquote_token(printed)}, rest}
 
   # A placeholder has the type of what stands beside it, or none, as the null has none.
   defp prefix([{:placeholder, "$" <> name = text, _u, _l, _c} | rest]) when name != "" do
@@ -1167,7 +1170,7 @@ defmodule InfluxElixir.Client.Local.SQLDmlExpr do
 
   @spec ident(token(), boolean()) :: {:ok, name()} | :error
   defp ident({:word, printed, _upper, _l, _c}, fold?),
-    do: {:ok, {if(fold?, do: String.downcase(printed), else: printed), false}}
+    do: {:ok, {if(fold?, do: String.downcase(printed, :ascii), else: printed), false}}
 
   defp ident({:quoted, printed, _upper, _l, _c}, _fold?),
     do: {:ok, {SQLDmlName.unquote_token(printed), true}}
