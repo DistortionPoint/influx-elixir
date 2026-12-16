@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.82] - 2026-12-16
+
 ### Fixed
 - **`Client.Local.SQLNoFrom.scan/5` treated `$from` as a top-level `FROM` keyword and `$where` / `$limit` / `$group` / `$having` / `$order` / `$offset` as top-level clause boundaries in `SELECT` queries without a `FROM` clause (`SELECT $from`, `SELECT $where`, `SELECT $limit + 1`), `Client.Local.SQLDmlExpr` kept the trailing `L` suffix on `:number` tokens (`1L`, `1.5L`) and replaced `E'...'` and `$$...$$` / `$tag$...$tag$` string `:literal` tokens with `"x"` (`UPDATE m SET v = 1 WHERE 1L`, `UPDATE m SET v = 1 WHERE $$hello$$`, `INSERT INTO m (host, v) SELECT $$hello$$, E'hello'`), `Client.Local.SQLDmlItem.number/1` returned `:unknown` on leading-dot and trailing-dot float literals (`.5`, `1.`), and `Client.Local.SQLDmlName.part/2` and `Client.Local.SQLDmlExpr` folded non-ASCII uppercase letters in unquoted identifiers (`UPDATE m SET v = FÉ`).**
   `SQLNoFrom.scan/5` now includes `?$` and `?.` in scanned word spans so `$from`, `$where`, `$limit`, and qualified column references (`t.from`, `t.where`) are not mistaken for top-level `FROM` or clause keywords, `SQLDmlExpr.prefix/1` strips trailing `"L"` from `:number` tokens and unquotes string `:literal` tokens (including `LIKE ... ESCAPE` literals) via `SQLDmlName.unquote_token/1`, `SQLDmlItem.number/1` and `SQLDmlItem.float/1` delegate to `SQLLiteral.integer?/1`, `SQLLiteral.float?/1`, and `SQLLiteral.float_value/1`, and `SQLDmlName.part/2`, `SQLDmlExpr.alias_word/1`, and `SQLDmlExpr.ident/2` fold unquoted identifiers with `String.downcase(printed, :ascii)`.
