@@ -248,7 +248,7 @@ defmodule InfluxElixir.Client.Local.SQLParser do
           {:ok, [{binary(), binary()}], binary()} | {:error, term()}
   defp take_ctes(str, acc, sql) do
     with [_full, name, after_open] <-
-           Regex.run(~r/^\s*(\w+|"(?:[^"]|"")*")\s+AS\s*\((.*)$/isu, str),
+           Regex.run(~r/^\s*([\p{L}\p{N}_]+|"(?:[^"]|"")*")\s+AS\s*\((.*)$/isu, str),
          {:ok, body, after_close} <- SQLMask.balanced(after_open) do
       cte = {SQLLiteral.unquoted(name), String.trim(body)}
 
@@ -778,7 +778,7 @@ defmodule InfluxElixir.Client.Local.SQLParser do
   # A column the select item names, however many pairs of parentheses wrap it
   # (`(v)` is named `v`, as the engine names it); `nil` for anything else,
   # a wrapped constant (`(1)`) included.
-  @wrapped_column ~r/\A((?:\(\s*)*)(\w+|"(?:[^"]|"")*")((?:\s*\))*)\z/u
+  @wrapped_column ~r/\A((?:\(\s*)*)([\p{L}\p{N}_]+|"(?:[^"]|"")*")((?:\s*\))*)\z/u
 
   @spec plain_column(binary()) :: binary() | nil
   defp plain_column(body) do

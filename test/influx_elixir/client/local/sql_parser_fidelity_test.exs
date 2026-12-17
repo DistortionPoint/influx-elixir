@@ -22,6 +22,7 @@ defmodule InfluxElixir.Client.Local.SQLParserFidelityTest do
     SQLCondition,
     SQLDdl,
     SQLIdentifiers,
+    SQLMask,
     SQLNumber,
     SQLParser,
     SQLPredicate,
@@ -1963,6 +1964,52 @@ defmodule InfluxElixir.Client.Local.SQLParserFidelityTest do
                )
 
       assert iql_show_limit_param_err =~ "a bind parameter in a condition"
+
+      assert {:ok, :written} =
+               Local.write(
+                 conn,
+                 ~S(m,host=a fé=20i 1000),
+                 database: "test_db",
+                 precision: :nanosecond
+               )
+
+      assert {:ok, [%{"éa" => 21, "fé" => 20}]} =
+               Local.query_sql(
+                 conn,
+                 "WITH c_é AS (SELECT t_é.fé + 1 AS éa, (t_é.fé) FROM m AS t_é " <>
+                   "WHERE t_é.fé = $fé AND t_é.host LIKE $p_é) " <>
+                   "SELECT c_é.éa, c_é.fé FROM c_é LIMIT $l_é OFFSET $o_é ROWS",
+                 database: "test_db",
+                 params: %{"fé" => 20, "p_é" => "a%", "l_é" => 5, "o_é" => 0}
+               )
+
+      assert SQLMask.hidden_from("SELECT $is DISTINCT FROM m") ==
+               "SELECT $is DISTINCT FROM m"
+
+      assert {:error,
+              %{
+                status: 400,
+                body:
+                  "Client.Local: unsupported column: $is distinct (it goes on at distinct, where an operator is expected)"
+              }} =
+               Local.query_sql(
+                 conn,
+                 "SELECT $is DISTINCT FROM m WHERE v = 20",
+                 database: "test_db",
+                 params: %{"is" => 20}
+               )
+
+      assert {:error, %{status: 400, body: iql_bind_item_err}} =
+               Local.query_influxql(conn, "SELECT $1a FROM m", database: "test_db")
+
+      assert iql_bind_item_err =~ "an expression of a form the double does not read"
+
+      assert {:ok, []} =
+               Local.query_influxql(
+                 conn,
+                 "SHOW MEASUREMENTS WHERE nosuch = 'a or b'",
+                 database: "test_db"
+               )
     end
   end
 end

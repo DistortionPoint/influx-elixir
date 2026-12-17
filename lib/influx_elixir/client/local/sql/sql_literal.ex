@@ -42,12 +42,12 @@ defmodule InfluxElixir.Client.Local.SQLLiteral do
   @doc "Whether the text is a single column or table token: a word or a quoted identifier."
   @spec name_token?(binary()) :: boolean()
   def name_token?(text),
-    do: String.valid?(text) and Regex.match?(~r/\A(?:\w+|"(?:[^"]|"")*")\z/u, text)
+    do: String.valid?(text) and Regex.match?(~r/\A(?:[\p{L}\p{N}_]+|"(?:[^"]|"")*")\z/u, text)
 
   @doc "Whether `name` can be written as an unquoted column identifier."
   @spec bare_column_name?(binary()) :: boolean()
   def bare_column_name?(name) do
-    String.valid?(name) and Regex.match?(~r/\A[\p{L}_]\w*\z/u, name) and
+    String.valid?(name) and Regex.match?(~r/\A[\p{L}_][\p{L}\p{N}_]*\z/u, name) and
       String.upcase(name) not in ~w(TRUE FALSE NULL)
   end
 
@@ -134,7 +134,7 @@ defmodule InfluxElixir.Client.Local.SQLLiteral do
   @spec param_name(binary()) :: binary() | nil
   def param_name(text) do
     if String.valid?(text) do
-      case Regex.run(~r/\A\$(\w+)\z/u, text) do
+      case Regex.run(~r/\A\$([\p{L}\p{N}_]+)\z/u, text) do
         [_full, name] -> name
         nil -> nil
       end

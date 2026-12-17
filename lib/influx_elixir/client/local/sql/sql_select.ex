@@ -96,7 +96,7 @@ defmodule InfluxElixir.Client.Local.SQLSelect do
   @influxql_call ~r/(?i)(?<![\w$."])(?:#{Enum.join(Map.keys(@influxql_only_functions), "|")})\s*\(/u
 
   # A column name: a word, or a quoted identifier.
-  @name ~S{(\w+|"(?:[^"]|"")*")}
+  @name ~S<([\p{L}\p{N}_]+|"(?:[^"]|"")*")>
 
   # selector_first|last|min|max(field, time)[['value'|'time']]
   @selector_pattern ~r/(?i)^\s*SELECTOR_(FIRST|LAST|MIN|MAX)\s*\(\s*#{@name}\s*,\s*#{@name}\s*\)\s*(?:\[\s*'(value|time)'\s*\])?\s*$/u
@@ -104,7 +104,7 @@ defmodule InfluxElixir.Client.Local.SQLSelect do
   # first_value(field ORDER BY col [ASC|DESC])  (and last_value).
   # The ORDER BY group is optional in the grammar so a missing one can be
   # reported specifically instead of as a generic parse failure.
-  @ordered_agg_pattern ~r/(?i)^\s*(?<func>FIRST_VALUE|LAST_VALUE)\s*\(\s*(?<field>\w+|"(?:[^"]|"")*")\s*(?:ORDER\s+BY\s+(?<ordering>\w+|"(?:[^"]|"")*")(?:\s+(?<direction>ASC|DESC))?\s*)?\)\s*$/u
+  @ordered_agg_pattern ~r/(?i)^\s*(?<func>FIRST_VALUE|LAST_VALUE)\s*\(\s*(?<field>[\p{L}\p{N}_]+|"(?:[^"]|"")*")\s*(?:ORDER\s+BY\s+(?<ordering>[\p{L}\p{N}_]+|"(?:[^"]|"")*")(?:\s+(?<direction>ASC|DESC))?\s*)?\)\s*$/u
 
   @doc """
   Whether a text selects an aggregate or groups: a `DATE_BIN`, a `GROUP BY`
@@ -214,7 +214,7 @@ defmodule InfluxElixir.Client.Local.SQLSelect do
   """
   @spec split_alias(binary()) :: {binary(), binary() | nil}
   def split_alias(item) do
-    case SQLMask.run(~r/^(.+?)(?<=\S)\s+AS\s+(\w+|"(?:[^"]|"")*")\s*$/isu, item) do
+    case SQLMask.run(~r/^(.+?)(?<=\S)\s+AS\s+([\p{L}\p{N}_]+|"(?:[^"]|"")*")\s*$/isu, item) do
       [_full, body, alias_text] -> {String.trim(body), name(alias_text)}
       nil -> implicit_alias(item)
     end
@@ -229,7 +229,10 @@ defmodule InfluxElixir.Client.Local.SQLSelect do
 
   @spec implicit_alias(binary()) :: {binary(), binary() | nil}
   defp implicit_alias(item) do
-    case SQLMask.run(~r/^(.*?(?:[\w)"'\]]|\d\.))\s+([\p{L}_]\w*|"(?:[^"]|"")*")\s*$/su, item) do
+    case SQLMask.run(
+           ~r/^(.*?(?:[\p{L}\p{N}_)"'\]]|\d\.))\s+([\p{L}_][\p{L}\p{N}_]*|"(?:[^"]|"")*")\s*$/su,
+           item
+         ) do
       [_full, body, word] ->
         if alias_word?(word) and expression_end?(body) and not type_word?(body, word),
           do: {String.trim(body), name(word)},
@@ -258,7 +261,7 @@ defmodule InfluxElixir.Client.Local.SQLSelect do
   @spec expression_end?(binary()) :: boolean()
   defp expression_end?(body) do
     String.valid?(body) and
-      case Regex.run(~r/(?<![\w$"'])(\w+)\z/, SQLMask.mask(body)) do
+      case Regex.run(~r/(?<![\p{L}\p{N}_$"'])([\p{L}\p{N}_]+)\z/u, SQLMask.mask(body)) do
         [_full, last] -> String.upcase(last) not in @continuations
         nil -> true
       end
@@ -273,7 +276,7 @@ defmodule InfluxElixir.Client.Local.SQLSelect do
   defdelegate name(text), to: SQLLiteral, as: :unquoted
 
   # A constant select item: a number, a string, a boolean, NULL or a `$name`.
-  @constant ~r/^(?:-?(?:[0-9]+\.[0-9]*|\.[0-9]+|[0-9]+)(?:[eE][+-]?[0-9]+)?|'(?:[^']|'')*'|true|false|null|\$\w+)$/iu
+  @constant ~r/^(?:-?(?:[0-9]+\.[0-9]*|\.[0-9]+|[0-9]+)(?:[eE][+-]?[0-9]+)?|'(?:[^']|'')*'|true|false|null|\$[\p{L}\p{N}_]+)$/iu
 
   @doc """
   A constant select item as `{expression, name}` (`0.0` is `{{:lit, 0.0},

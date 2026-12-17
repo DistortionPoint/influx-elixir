@@ -68,9 +68,9 @@ defmodule InfluxElixir.Client.Local.SQLPredicate do
   @is_null_pattern ~r/^(.+?)(?<=\S)\s+IS\s+NULL$/isu
   @between_pattern ~r/^(.+?)(?<=\S)\s+(NOT\s+)?BETWEEN\s+(.+?)(?<=\S)\s+AND\s+(.+)$/isu
   @like_pattern ~r/^(.+?)(?<=\S)\s+(NOT\s+)?(I?LIKE)\s+'(.*)'$/isu
-  @like_param_pattern ~r/^(.+?)(?<=\S)\s+(NOT\s+)?(I?LIKE)\s+\$(\w+)$/isu
+  @like_param_pattern ~r/^(.+?)(?<=\S)\s+(NOT\s+)?(I?LIKE)\s+\$([\p{L}\p{N}_]+)$/isu
   @regex_pattern ~r/^(.+?)(?<=\S)\s*(!?~\*?)\s*'(.*)'$/su
-  @regex_param_pattern ~r/^(.+?)(?<=\S)\s*(!?~\*?)\s*\$(\w+)$/su
+  @regex_param_pattern ~r/^(.+?)(?<=\S)\s*(!?~\*?)\s*\$([\p{L}\p{N}_]+)$/su
 
   @doc """
   Reads one predicate's text. `:always` and `:never` are a constant that

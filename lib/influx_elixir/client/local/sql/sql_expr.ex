@@ -92,7 +92,7 @@ defmodule InfluxElixir.Client.Local.SQLExpr do
 
   @number "(?:[0-9]+\\.[0-9]*|\\.[0-9]+|[0-9]+)(?:[eE][+-]?[0-9]+)?"
   @quoted ~S{"(?:[^"]|"")*"}
-  @name "(?:\\w+|#{@quoted})"
+  @name "(?:[\\p{L}\\p{N}_]+|#{@quoted})"
 
   @window 16_384
 
@@ -103,7 +103,7 @@ defmodule InfluxElixir.Client.Local.SQLExpr do
   # One token after any blanks, at the place the last one ended (`\G`): a number, a string, a
   # `$name`, a (possibly qualified) name, or an operator.
   @token Regex.compile!(
-           "\\G\\s*(?:(#{@number})|'((?:[^']|'')*)'|\\$(\\w+)|(#{@name}(?:\\.#{@name})?)|" <>
+           "\\G\\s*(?:(#{@number})|'((?:[^']|'')*)'|\\$([\\p{L}\\p{N}_]+)|(#{@name}(?:\\.#{@name})?)|" <>
              "(<=|>=|<>|!=|=>|\\|\\||::|[()+\\-*/%,=<>]))",
            "u"
          )
@@ -215,7 +215,10 @@ defmodule InfluxElixir.Client.Local.SQLExpr do
   # `a.b`, `"A".b`, `a."B"`: the dot outside the quotes.
   @spec split_qualified(binary()) :: [binary()]
   defp split_qualified(text) do
-    case Regex.run(~r/\A("(?:[^"]|"")*"|\w+)\.("(?:[^"]|"")*"|\w+)\z/u, text) do
+    case Regex.run(
+           ~r/\A("(?:[^"]|"")*"|[\p{L}\p{N}_]+)\.("(?:[^"]|"")*"|[\p{L}\p{N}_]+)\z/u,
+           text
+         ) do
       [_full, qualifier, column] -> [qualifier, column]
       nil -> [text]
     end

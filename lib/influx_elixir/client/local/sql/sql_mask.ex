@@ -126,17 +126,15 @@ defmodule InfluxElixir.Client.Local.SQLMask do
   parentheses (`EXTRACT(minute FROM time)`) and the one of `IS [NOT] DISTINCT
   FROM`. Offsets are those of the text.
   """
+  @distinct_from ~r/(?<![\w$."])(IS\s+(?:NOT\s+)?DISTINCT\s+)FROM(?![\w$])/iu
+
   @spec hide_inner_from(binary()) :: binary()
   def hide_inner_from(masked) do
     if String.valid?(masked) do
       masked
       |> hide_in_parentheses(0, [])
       |> IO.iodata_to_binary()
-      |> then(
-        &Regex.replace(~r/\b(IS\s+(?:NOT\s+)?DISTINCT\s+)FROM\b/iu, &1, fn _all, head ->
-          head <> "xxxx"
-        end)
-      )
+      |> then(&Regex.replace(@distinct_from, &1, fn _all, head -> head <> "xxxx" end))
     else
       masked
     end

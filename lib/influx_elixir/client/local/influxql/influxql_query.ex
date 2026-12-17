@@ -16,6 +16,7 @@ defmodule InfluxElixir.Client.Local.InfluxQLQuery do
     InfluxQLRegex,
     InfluxQLShow,
     InfluxQLShowParser,
+    InfluxQLText,
     InfluxQLTokens,
     InfluxQLWild,
     LineProtocolParser,
@@ -278,7 +279,7 @@ defmodule InfluxElixir.Client.Local.InfluxQLQuery do
   # error first, which the double does not order.
   @spec tagless_where(map()) :: {:error, map()}
   defp tagless_where(spec) do
-    if Regex.match?(~q/\bnow\s*\(/i, spec.where) do
+    if Regex.match?(~q/(?<![\w$.])now\s*\(/i, InfluxQLText.mask_literals(spec.where)) do
       show_refusal(spec, "SHOW TAG KEYS WHERE now() over a measurement with no tag")
     else
       aggregate_of_nothing()
@@ -539,7 +540,7 @@ defmodule InfluxElixir.Client.Local.InfluxQLQuery do
   # which the double's SQL cannot say.
   @spec no_column(map()) :: {:ok, []} | {:error, map()}
   defp no_column(%{where: where} = spec) do
-    if where =~ ~q/\bOR\b/i,
+    if InfluxQLText.mask_literals(where) =~ ~q/(?<![\w$.])OR\b/i,
       do: show_refusal(spec, "a WHERE with OR that names a column the measurement lacks"),
       else: {:ok, []}
   end

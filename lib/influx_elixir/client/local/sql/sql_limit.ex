@@ -119,10 +119,10 @@ defmodule InfluxElixir.Client.Local.SQLLimit do
       upper in @limit_keywords or Regex.match?(~r/^[=<>!,)~]/u, token) ->
         :not_a_clause
 
-      match = Regex.run(~r/^\$(\w+)$/u, token) ->
+      match = Regex.run(~r/^\$([\p{L}\p{N}_]+)$/u, token) ->
         {:param, List.last(match)}
 
-      Regex.match?(~r/^[\p{L}_]\w*$/u, token) ->
+      Regex.match?(~r/^[\p{L}_][\p{L}\p{N}_]*$/u, token) ->
         {:name, token}
 
       true ->
@@ -239,11 +239,13 @@ defmodule InfluxElixir.Client.Local.SQLLimit do
 
   @doc "The LIMIT of the text after the table: a count, a `$name` or `nil`."
   @spec limit(binary()) :: clause()
-  def limit(rest), do: count(~r/(?i)(?<![\w$."])LIMIT\s+(?:([0-9]+)|\$(\w+))/su, rest)
+  def limit(rest),
+    do: count(~r/(?i)(?<![\w$."])LIMIT\s+(?:([0-9]+)|\$([\p{L}\p{N}_]+))/su, rest)
 
   @doc "The OFFSET of the text after the table: a count, a `$name` or `nil`."
   @spec offset(binary()) :: clause()
-  def offset(rest), do: count(~r/(?i)(?<![\w$."])OFFSET\s+(?:([0-9]+)|\$(\w+))/su, rest)
+  def offset(rest),
+    do: count(~r/(?i)(?<![\w$."])OFFSET\s+(?:([0-9]+)|\$([\p{L}\p{N}_]+))/su, rest)
 
   @spec count(Regex.t(), binary()) :: clause()
   defp count(pattern, rest) do

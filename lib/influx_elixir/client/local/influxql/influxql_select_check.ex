@@ -399,7 +399,7 @@ defmodule InfluxElixir.Client.Local.InfluxQLSelectCheck do
   # of a call the call fails from the dot. In parentheses that are no call the engine's answer
   # differs by what stands before them (`(a.b.c.d)` is "expected field", after `+` the group
   # fails): refused by name.
-  @long_name ~q/(?<![\w.])(?:[A-Za-z_]\w*|"_*")(?:\.(?:[A-Za-z_]\w*|"_*")){3,}/
+  @long_name ~q/(?<![\w$.])(?:[A-Za-z_]\w*|"_*")(?:\.(?:[A-Za-z_]\w*|"_*")){3,}/
 
   @long_name_refusal "unsupported InfluxQL (a name of more than three parts in parentheses)"
 
@@ -492,7 +492,7 @@ defmodule InfluxElixir.Client.Local.InfluxQLSelectCheck do
   # fails as "expected field" where the list starts, a later one, or a dot in an alias, leaves
   # the statement unparsed. In a call's arguments, and as the operand of a binary operator, it
   # is another failure (see `InfluxQLArgs` and `operator_hit/3`).
-  @dotted ~q/(?<![\w.])(?:[A-Za-z_]\w*|"_*")(?:\.\s*(?:[A-Za-z_]\w*|"_*"))*\./
+  @dotted ~q/(?<![\w$.])(?:[A-Za-z_]\w*|"_*")(?:\.\s*(?:[A-Za-z_]\w*|"_*"))*\./
 
   @spec dangling_dot(binary()) :: :alias | :field | nil
   defp dangling_dot(text) do
@@ -593,7 +593,7 @@ defmodule InfluxElixir.Client.Local.InfluxQLSelectCheck do
   defp number_leftover?(text) do
     not Regex.match?(~q{(?:^|[(,])\s*/}, text) and
       Regex.match?(
-        ~q/(?<![\w.])(?>(?:\d+(?:ns|ms|u|µ|s|m|h|d|w))+|\d*\.\d+|\d+)(?=[A-Za-z0-9_.])/,
+        ~q/(?<![\w$.])(?>(?:\d+(?:ns|ms|u|µ|s|m|h|d|w))+|\d*\.\d+|\d+)(?=[A-Za-z0-9_.])/,
         text
       )
   end

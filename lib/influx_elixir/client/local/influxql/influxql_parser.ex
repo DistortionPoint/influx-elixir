@@ -41,10 +41,10 @@ defmodule InfluxElixir.Client.Local.InfluxQLParser do
   @spec unsupported() :: [{Regex.t(), binary()}]
   defp unsupported do
     [
-      {~q/(?<![\w$])INTO\b/i, "INTO"},
-      {~q/(?<![\w$])FROM\s*\(/i, "subqueries"},
-      {~q/(?<![A-Za-z_\d])\d+(?:\.\d+)?FROM(?![\w])/i, "a number directly against FROM"},
-      {~q/(?<![A-Za-z_\d])\d+(?:\.\d+)?AS(?![\w])/i, "a number directly against AS"}
+      {~q/(?<![\w$.])INTO\b/i, "INTO"},
+      {~q/(?<![\w$.])FROM\s*\(/i, "subqueries"},
+      {~q/(?<![A-Za-z_\d$])\d+(?:\.\d+)?FROM(?![\w])/i, "a number directly against FROM"},
+      {~q/(?<![A-Za-z_\d$])\d+(?:\.\d+)?AS(?![\w])/i, "a number directly against AS"}
     ]
   end
 
@@ -497,7 +497,7 @@ defmodule InfluxElixir.Client.Local.InfluxQLParser do
                 ~S{(?:[A-Za-z_]\w*|"_*")\s*(?:=~|!~|!=|<>|<=|>=|=|<|>)\s*(?:'_*'|[-+]?\d+(?:\.\d+)?|/_*/)}
               )
   @after_condition InfluxElixir.Client.Local.InfluxQLBlankRegex.blank_pattern(
-                     ~S{\bGROUP\s+BY\b|\bORDER\s+BY\b|\bLIMIT\b|\bOFFSET\b|\bSLIMIT\b|\bSOFFSET\b|\bfill\s*\(}
+                     ~S{(?<![\w$.])(?:GROUP\s+BY\b|ORDER\s+BY\b|LIMIT\b|OFFSET\b|SLIMIT\b|SOFFSET\b|fill\s*\()}
                    )
 
   @spec check_blanks(binary()) :: :ok | {:error, binary()}
@@ -515,7 +515,7 @@ defmodule InfluxElixir.Client.Local.InfluxQLParser do
   # that stands behind them is the one the engine meets.
   @spec verified_condition?(binary()) :: boolean()
   defp verified_condition?(masked) do
-    case Regex.run(~q/\bWHERE\s+(.*?)\s*(?:#{@after_condition}|\z)/is, masked) do
+    case Regex.run(~q/(?<![\w$.])WHERE\s+(.*?)\s*(?:#{@after_condition}|\z)/is, masked) do
       [_all, where] ->
         Regex.match?(~q/\A#{@comparison}(?:\s+(?:AND|OR)\s+#{@comparison})*\z/i, where)
 
@@ -746,7 +746,7 @@ defmodule InfluxElixir.Client.Local.InfluxQLParser do
   defp clauses_error(whole, at, {masked_all, masked_rest}, rest) do
     case clause_error(whole, at, {masked_all, masked_rest}, rest) do
       {pos, {:error, :unread_order}} = unread ->
-        if Regex.match?(~q/\bfill\s*\(/i, masked_rest),
+        if Regex.match?(~q/(?<![\w$.])fill\s*\(/i, masked_rest),
           do: InfluxQLCheck.refuse(pos, "unsupported InfluxQL (fill() outside GROUP BY)"),
           else: unread
 
@@ -802,7 +802,7 @@ defmodule InfluxElixir.Client.Local.InfluxQLParser do
   @spec clauses_stop(binary(), non_neg_integer(), binary()) :: InfluxQLCheck.positioned()
   defp clauses_stop(whole, at, masked_rest) do
     stop =
-      ~q/\b(?:GROUP|ORDER|LIMIT|OFFSET|SLIMIT|SOFFSET)\b|(?<![\w])tz(?=\s*\()/i
+      ~q/(?<![\w$.])(?:GROUP|ORDER|LIMIT|OFFSET|SLIMIT|SOFFSET)\b|(?<![\w$.])tz(?=\s*\()/i
       |> Regex.scan(masked_rest, return: :index)
       |> Enum.find_value(fn [{from, _size}] ->
         with true <- clause_position?(masked_rest, from),
@@ -840,7 +840,7 @@ defmodule InfluxElixir.Client.Local.InfluxQLParser do
       before = InfluxQLLex.trim_trailing_blanks(binary_part(masked_rest, 0, from))
 
       before =~ ~q/[\w'")]\z/ and
-        not (before =~ ~q/(?<![\w])(?:WHERE|BY|AND|OR)\z/i) and
+        not (before =~ ~q/(?<![\w$.])(?:WHERE|BY|AND|OR)\z/i) and
         not (before =~ InfluxQLText.open_operand())
     else
       true
@@ -851,7 +851,7 @@ defmodule InfluxElixir.Client.Local.InfluxQLParser do
   # parser could read is left over from where the first clause that is out of its place starts.
   @spec out_of_order(binary(), non_neg_integer(), binary()) :: InfluxQLCheck.positioned()
   defp out_of_order(whole, at, masked_rest) do
-    ~q/(?<![\w])(WHERE|GROUP\s+BY|fill\s*\(|ORDER\s+BY|LIMIT|OFFSET|SLIMIT|SOFFSET|TZ\s*\()/i
+    ~q/(?<![\w$.])(WHERE|GROUP\s+BY|fill\s*\(|ORDER\s+BY|LIMIT|OFFSET|SLIMIT|SOFFSET|TZ\s*\()/i
     |> Regex.scan(masked_rest, return: :index, capture: :all_but_first)
     |> Enum.reduce_while({-1, nil, []}, fn [{from, size}], {highest, last_from, tzs} ->
       word = masked_rest |> binary_part(from, size) |> String.downcase() |> clause_word()

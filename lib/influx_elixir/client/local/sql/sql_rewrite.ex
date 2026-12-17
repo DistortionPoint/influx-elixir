@@ -343,7 +343,11 @@ defmodule InfluxElixir.Client.Local.SQLRewrite do
   defp offset_rows([]), do: []
 
   defp offset_count({:other, number} = token, rest),
-    do: if(Regex.match?(~r/\A(?:\d|\$\w)/, number), do: {:ok, [token], rest}, else: :error)
+    do:
+      if(Regex.match?(~r/\A(?:\d|\$[\p{L}\p{N}_])/u, number),
+        do: {:ok, [token], rest},
+        else: :error
+      )
 
   defp offset_count(_token, _rest), do: :error
 
