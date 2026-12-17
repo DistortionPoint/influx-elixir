@@ -13,7 +13,7 @@ defmodule InfluxElixir.Client.Local.InfluxQLShowCondition do
   alias InfluxElixir.Client.Local.{InfluxQLCheck, InfluxQLLex, InfluxQLText}
   alias InfluxElixir.Client.Local.InfluxQLShowText, as: Text
 
-  @cond_end ~q/\b(?:LIMIT|OFFSET|SLIMIT|SOFFSET|GROUP|ORDER|FILL)\b|;/i
+  @cond_end ~q/(?<![\w$.])(?:LIMIT|OFFSET|SLIMIT|SOFFSET|GROUP|ORDER|FILL)\b|;/i
 
   # ---- WHERE ------------------------------------------------------------------
 

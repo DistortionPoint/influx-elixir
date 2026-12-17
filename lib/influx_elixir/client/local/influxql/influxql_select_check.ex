@@ -196,7 +196,7 @@ defmodule InfluxElixir.Client.Local.InfluxQLSelectCheck do
   @spec mask_regex_columns(binary()) :: binary()
   defp mask_regex_columns(text) do
     Regex.replace(
-      ~q/(?:\A|[,(]|\bAS)\s*(?:(?:[A-Za-z_]\w*|"_*")\s*\.\s*)*\/((?:[^\/\\]|\\.)+)\//i,
+      ~q/(?:\A|[,(]|(?<![\w$.])AS)\s*(?:(?:[A-Za-z_]\w*|"_*")\s*\.\s*)*\/((?:[^\/\\]|\\.)+)\//i,
       text,
       fn all, body ->
         String.replace(all, "/" <> body <> "/", String.duplicate("0", byte_size(body) + 2))

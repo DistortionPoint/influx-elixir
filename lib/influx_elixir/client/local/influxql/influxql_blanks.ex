@@ -22,20 +22,20 @@ defmodule InfluxElixir.Client.Local.InfluxQLBlanks do
 
   alias InfluxElixir.Client.Local.{InfluxQLCheck, InfluxQLError, InfluxQLLex, InfluxQLText}
 
-  @select_stage ~q/(?<![\w])(SELECT|FROM)(?:\r|[\x80-\xFF])/i
+  @select_stage ~q/(?<![\w$.])(SELECT|FROM)(?:\r|[\x80-\xFF])/i
   # `AS` directly against anything that is no blank, no word character and no character of an
   # operator or a parenthesis (`AS"x"`, `AS.x`, `AS$x`, `AS\r`) is not read as the keyword
   # either. Against an operator it is read, and the alias is wanted (`InfluxQLSelectCheck`).
   @as_stage Regex.compile!(
               InfluxQLBlankRegex.blank_pattern(
-                "(?<![\\w])(AS)[^\\w \\t\\n" <> InfluxQLText.operator_glue_chars() <> "]"
+                "(?<![\\w$.])(AS)[^\\w \\t\\n" <> InfluxQLText.operator_glue_chars() <> "]"
               ),
               "i"
             )
-  @clause_stage ~q/(?<![\w])(WHERE|GROUP|BY|ORDER|ASC|DESC|LIMIT|OFFSET|SLIMIT|SOFFSET)(?:\r|[\x80-\xFF])/i
-  @name_stage ~q/(?<![\w])(?:fill|tz)\r[ \t\r\n]*\(/i
+  @clause_stage ~q/(?<![\w$.])(WHERE|GROUP|BY|ORDER|ASC|DESC|LIMIT|OFFSET|SLIMIT|SOFFSET)(?:\r|[\x80-\xFF])/i
+  @name_stage ~q/(?<![\w$.])(?:fill|tz)\r[ \t\r\n]*\(/i
   @option_stage Regex.compile!(
-                  "(?<![\\w])fill[ \\t\\r\\n]*(\\()[ \\t\\r\\n+\\-]*(?:null|none|previous|linear)\\r",
+                  "(?<![\\w$.])fill[ \\t\\r\\n]*(\\()[ \\t\\r\\n+\\-]*(?:null|none|previous|linear)\\r",
                   "i"
                 )
 
@@ -110,14 +110,14 @@ defmodule InfluxElixir.Client.Local.InfluxQLBlanks do
   #     `GROUP` where `ORDER BY` is "expected ASC, DESC or TIME" (read by `InfluxQLCheck`);
   #     against anything else `BY` is another word: `GROUP BY` fails as "expected BY" where
   #     `BY` starts, `ORDER BY` is left over from `ORDER`
-  @count_glue ~q/(?<![\w.])(?:S?LIMIT|S?OFFSET)[^\w \t\n]/i
+  @count_glue ~q/(?<![\w$.])(?:S?LIMIT|S?OFFSET)[^\w \t\n]/i
   @where_glue Regex.compile!(
                 InfluxQLBlankRegex.blank_pattern(
-                  "(?<![\\w.])WHERE[^\\w \\t\\n" <> InfluxQLText.operand_open_chars() <> "]"
+                  "(?<![\\w$.])WHERE[^\\w \\t\\n" <> InfluxQLText.operand_open_chars() <> "]"
                 ),
                 "i"
               )
-  @by_glue ~q/(?<![\w.])(GROUP|ORDER)\s+BY([^ \t\n])/i
+  @by_glue ~q/(?<![\w$.])(GROUP|ORDER)\s+BY([^ \t\n])/i
   # Those same keywords with a word character directly against them, first after the source,
   # are a word of another name: the statement is left over from it (later in the text the word
   # may be a field of a condition, and the double refuses it).
@@ -215,7 +215,7 @@ defmodule InfluxElixir.Client.Local.InfluxQLBlanks do
 
   # Where a `WHERE` condition starts and ends in the text, read once: the `WHERE` keywords and
   # the clause keywords that end a condition, as `{end of the word, :where | :end}` in order.
-  @stage ~q/(?<![\w])(?:(WHERE)|(GROUP|ORDER|S?LIMIT|S?OFFSET|tz|fill))(?![\w])/i
+  @stage ~q/(?<![\w$.])(?:(WHERE)|(GROUP|ORDER|S?LIMIT|S?OFFSET|tz|fill))(?![\w])/i
 
   defp condition_stages(masked_rest) do
     for [{from, size}, {where, _size} | _rest] <- Regex.scan(@stage, masked_rest, return: :index) do
@@ -239,9 +239,14 @@ defmodule InfluxElixir.Client.Local.InfluxQLBlanks do
     before = binary_part(masked_rest, 0, from)
 
     cond do
-      before =~ ~q/(?<![\w])ORDER\s+BY\s+time\s+\z/i -> InfluxQLCheck.fail(:nom, at + from, whole)
-      before =~ ~q/(?<![\w])ORDER\s+BY\s+\z/i -> InfluxQLCheck.fail(:order_time, at + from, whole)
-      true -> nil
+      before =~ ~q/(?<![\w$.])ORDER\s+BY\s+time\s+\z/i ->
+        InfluxQLCheck.fail(:nom, at + from, whole)
+
+      before =~ ~q/(?<![\w$.])ORDER\s+BY\s+\z/i ->
+        InfluxQLCheck.fail(:order_time, at + from, whole)
+
+      true ->
+        nil
     end
   end
 
@@ -249,10 +254,10 @@ defmodule InfluxElixir.Client.Local.InfluxQLBlanks do
     before = binary_part(masked_rest, 0, from)
 
     cond do
-      before =~ ~q/(?<![\w])GROUP\s+\z/i ->
+      before =~ ~q/(?<![\w$.])GROUP\s+\z/i ->
         InfluxQLCheck.fail(:group_by, at + from, whole)
 
-      order = Regex.run(~q/(?<![\w])ORDER\s+\z/i, before, return: :index) ->
+      order = Regex.run(~q/(?<![\w$.])ORDER\s+\z/i, before, return: :index) ->
         [{order_at, _size}] = order
         InfluxQLCheck.fail(:nom, at + order_at, whole)
 

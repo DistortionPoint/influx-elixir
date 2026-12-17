@@ -20,8 +20,8 @@ defmodule InfluxElixir.Client.Local.SQLTable do
   @catalog "public"
   @engine_schemas ["system", "information_schema"]
   @modelled ~w(tables columns schemata)
-  @part ~S/(?:[\p{L}\p{N}_$]+|"(?:[^"]|"")+")/
-  @part_regex ~r/[\p{L}\p{N}_$]+|"(?:[^"]|"")+"/u
+  @part ~S/(?:[\p{L}_][\p{L}\p{N}_$]*|"(?:[^"]|"")+")/
+  @part_regex ~r/[\p{L}_][\p{L}\p{N}_$]*|"(?:[^"]|"")+"/u
   @reference "(?:#{@part}(?:\\.#{@part})*)"
   @dotted_reference Regex.compile!("\\A#{@part}(?:\\.#{@part})+\\z", "u")
 

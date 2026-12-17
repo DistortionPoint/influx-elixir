@@ -178,19 +178,19 @@ defmodule InfluxElixir.Client.Local.SQLSelect do
       {body, alias_name} = split_alias(col)
 
       cond do
-        String.match?(masked, ~r/(?i)(?<![\w."])DATE_BIN\s*\(/u) ->
+        String.match?(masked, ~r/(?i)(?<![\w$."])DATE_BIN\s*\(/u) ->
           parse_date_bin_column(col, body, alias_name, qualifier)
 
-        String.match?(masked, ~r/(?i)(?<![\w."])(FIRST_VALUE|LAST_VALUE)\s*\(/u) ->
+        String.match?(masked, ~r/(?i)(?<![\w$."])(FIRST_VALUE|LAST_VALUE)\s*\(/u) ->
           parse_ordered_agg_column(col, body, alias_name, qualifier)
 
-        String.match?(masked, ~r/(?i)(?<![\w."])SELECTOR_(FIRST|LAST|MIN|MAX)\s*\(/u) ->
+        String.match?(masked, ~r/(?i)(?<![\w$."])SELECTOR_(FIRST|LAST|MIN|MAX)\s*\(/u) ->
           parse_selector_column(col, body, alias_name, qualifier)
 
         match = Regex.run(@influxql_call, masked) ->
           {:error, invalid_function(hd(match))}
 
-        String.match?(masked, ~r/(?i)(?<![\w."])(?:#{@plain_alternation})\s*\(/u) ->
+        String.match?(masked, ~r/(?i)(?<![\w$."])(?:#{@plain_alternation})\s*\(/u) ->
           parse_agg_column(col, body, alias_name, qualifier)
 
         constant = constant(body) ->
@@ -813,7 +813,7 @@ defmodule InfluxElixir.Client.Local.SQLSelect do
   def selector_error(columns) do
     masked = SQLMask.mask(columns)
 
-    ~r/(?i)\bSELECTOR_(FIRST|LAST|MIN|MAX)\s*\(\s*#{@name}\s*,\s*#{@name}\s*\)/u
+    ~r/(?i)(?<![\w$."])SELECTOR_(FIRST|LAST|MIN|MAX)\s*\(\s*#{@name}\s*,\s*#{@name}\s*\)/u
     |> Regex.scan(masked, return: :index)
     |> Enum.find_value(fn spans ->
       [call, selector, field, ordering] = Enum.map(spans, &SQLMask.cut(columns, &1))

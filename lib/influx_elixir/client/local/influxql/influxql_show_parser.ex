@@ -184,8 +184,8 @@ defmodule InfluxElixir.Client.Local.InfluxQLShowParser do
     do: walk(rest, at + 1, true, put(state, <<c>>, <<c>>))
 
   defp walk(<<c, _rest::binary>> = text, at, _regex?, state)
-       when c in ?a..?z or c in ?A..?Z or c == ?_ do
-    [word] = Regex.run(~q/^[A-Za-z_][A-Za-z0-9_]*/, text)
+       when c in ?a..?z or c in ?A..?Z or c in [?_, ?$] do
+    [word] = Regex.run(~q/^[A-Za-z_$][A-Za-z0-9_]*/, text)
     rest = binary_part(text, byte_size(word), byte_size(text) - byte_size(word))
     walk(rest, at + byte_size(word), String.downcase(word) == "from", put(state, word, word))
   end

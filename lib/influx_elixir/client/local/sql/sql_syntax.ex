@@ -1570,7 +1570,9 @@ defmodule InfluxElixir.Client.Local.SQLSyntax do
 
   # The string after a type name in `TIMESTAMP '...'`, the type with its precision and
   # `WITH [OUT] TIME ZONE` as the engine reads them; `nil` when the text is no typed literal.
-  defp typed_literal([{:string, _p, _u, _l, _c} | rest]), do: rest
+  defp typed_literal([{kind, printed, _u, _l, _c} | rest])
+       when kind == :string or (kind == :literal and binary_part(printed, 0, 2) != "X'"),
+       do: rest
 
   defp typed_literal([
          {:symbol, _p, "(", _l, _c},
@@ -1720,7 +1722,8 @@ defmodule InfluxElixir.Client.Local.SQLSyntax do
   # `INTERVAL '1 minute'` and `INTERVAL '1' minute`. The engine's planner reads no `TO`
   # field and no precision (405); an interval of any other expression is not read here.
   defp interval([_interval, {kind, printed, _u, _l, _c} | rest])
-       when kind in [:string, :number] do
+       when kind in [:string, :number] or
+              (kind == :literal and binary_part(printed, 0, 2) != "X'") do
     interval_overflow(kind, printed, rest)
     {unit_end, precision} = rest |> optional_word(@interval_units) |> interval_precision()
 
@@ -1743,7 +1746,10 @@ defmodule InfluxElixir.Client.Local.SQLSyntax do
 
   # An interval literal that does not fit one is the engine's error as the literal is read.
   defp interval_overflow(kind, printed, rest) do
-    text = if kind == :string, do: SQLDmlName.unquote_token(printed), else: printed
+    text =
+      if kind in [:string, :literal],
+        do: SQLDmlName.unquote_token(printed),
+        else: String.trim_trailing(printed, "L")
 
     unit =
       case rest do
@@ -2053,7 +2059,10 @@ defmodule InfluxElixir.Client.Local.SQLSyntax do
   defp predicate(tokens, _like, precedence),
     do: tokens |> subexpr(precedence) |> like_escape()
 
-  defp like_escape([{:word, _p, "ESCAPE", _l, _c}, {:string, _q, _u, _l2, _c2} | rest]), do: rest
+  defp like_escape([{:word, _p, "ESCAPE", _l, _c}, {kind, printed, _u, _l2, _c2} | rest])
+       when kind == :string or (kind == :literal and binary_part(printed, 0, 2) != "X'"),
+       do: rest
+
   defp like_escape(tokens), do: tokens
 
   @is_expected "[NOT] NULL | TRUE | FALSE | DISTINCT | [form] NORMALIZED FROM after IS"

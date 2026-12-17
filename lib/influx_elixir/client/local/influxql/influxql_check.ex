@@ -52,7 +52,7 @@ defmodule InfluxElixir.Client.Local.InfluxQLCheck do
   # A clause keyword inside what the clause regex took for the `WHERE` means
   # the clause after it is malformed: the condition ends there, and that
   # clause is what the engine reads next.
-  @clause_keyword ~q/\b(?:GROUP|ORDER|LIMIT|OFFSET|SLIMIT|SOFFSET)\b|(?<![\w.])tz(?=\s*\()/i
+  @clause_keyword ~q/(?<![\w$.])(?:GROUP|ORDER|LIMIT|OFFSET|SLIMIT|SOFFSET)\b|(?<![\w$.])tz(?=\s*\()/i
 
   # Where the text the double has not read starts: the clause keyword a clause swallowed
   # (`{from}`), or the `fill()` that follows a complete condition (`{:fill, from}`, see
@@ -147,13 +147,13 @@ defmodule InfluxElixir.Client.Local.InfluxQLCheck do
   def check_where_call(_whole, _at, _masked_rest, nil), do: nil
 
   def check_where_call(whole, at, masked_rest, where) do
-    [{from, length}] = Regex.run(~q/\bWHERE\s*/i, masked_rest, return: :index)
+    [{from, length}] = Regex.run(~q/(?<![\w$.])WHERE\s*/i, masked_rest, return: :index)
     masked = binary_part(masked_rest, from + length, byte_size(where))
 
     # The clauses taken out of the text (blanked) are in the statement the parser reads.
     text = InfluxQLText.mask_literals(binary_part(whole, at, byte_size(masked_rest)))
 
-    case Regex.scan(~q/(?<![\w])([A-Za-z_]\w*)\s*\(/, masked, return: :index) do
+    case Regex.scan(~q/(?<![\w$.])([A-Za-z_]\w*)\s*\(/, masked, return: :index) do
       [] ->
         nil
 
@@ -359,7 +359,7 @@ defmodule InfluxElixir.Client.Local.InfluxQLCheck do
     condition = binary_part(masked_rest, start, byte_size(masked_rest) - start)
 
     stop =
-      ~q/(?<![\w])(?:GROUP(?![\w])|ORDER\s+BY|S?LIMIT|S?OFFSET|tz\s*\(|fill\s*\()/i
+      ~q/(?<![\w$.])(?:GROUP(?![\w])|ORDER\s+BY|S?LIMIT|S?OFFSET|tz\s*\(|fill\s*\()/i
       |> Regex.scan(condition, return: :index)
       |> Enum.find_value(byte_size(condition), fn [{from, _size}] ->
         if clause_position?(condition, from), do: from
@@ -652,8 +652,8 @@ defmodule InfluxElixir.Client.Local.InfluxQLCheck do
   defp unterminated(<<")", rest::binary>>, at, _state), do: unterminated(rest, at + 1, :after)
 
   defp unterminated(<<c, _rest::binary>> = text, at, state)
-       when c in ?a..?z or c in ?A..?Z or c == ?_ or c in ?0..?9 or c == ?. do
-    [word] = Regex.run(~q/\A[A-Za-z0-9_.]+/, text)
+       when c in ?a..?z or c in ?A..?Z or c in [?_, ?$] or c in ?0..?9 or c == ?. do
+    [word] = Regex.run(~q/\A[A-Za-z0-9_.$]+/, text)
     size = byte_size(word)
     rest = binary_part(text, size, byte_size(text) - size)
 
@@ -718,7 +718,7 @@ defmodule InfluxElixir.Client.Local.InfluxQLCheck do
   def check_where(_whole, _at, _masked_rest, nil), do: nil
 
   def check_where(whole, at, masked_rest, where) do
-    [{from, length}] = Regex.run(~q/\bWHERE\s*/i, masked_rest, return: :index)
+    [{from, length}] = Regex.run(~q/(?<![\w$.])WHERE\s*/i, masked_rest, return: :index)
     start = from + length
     where = where <> cr_after_connective(masked_rest, start, where)
     masked = binary_part(masked_rest, start, byte_size(where))
@@ -779,7 +779,7 @@ defmodule InfluxElixir.Client.Local.InfluxQLCheck do
   defp cr_after_connective(masked_rest, start, where) do
     stop = start + byte_size(where)
 
-    if Regex.match?(~q/(?<![\w])(?:AND|OR)\z/i, where) and
+    if Regex.match?(~q/(?<![\w$])(?:AND|OR)\z/i, where) and
          InfluxQLLex.cr_after?(masked_rest, stop),
        do: "\r",
        else: ""
@@ -832,7 +832,7 @@ defmodule InfluxElixir.Client.Local.InfluxQLCheck do
         Regex.match?(~q/\A[ \t\r\n(+\-]*\z/, before) ->
           :where_unparsed
 
-        Regex.match?(~q/(?:(?:\A|[^\w])(?:AND|OR)|=~|!~|!=|<>|<=|>=|=|<|>)\z/i, before) ->
+        Regex.match?(~q/(?:(?:\A|[^\w$])(?:AND|OR)|=~|!~|!=|<>|<=|>=|=|<|>)\z/i, before) ->
           {:operand_after, byte_size(before)}
 
         true ->
@@ -865,7 +865,7 @@ defmodule InfluxElixir.Client.Local.InfluxQLCheck do
     if text
        |> binary_part(0, at)
        |> InfluxQLLex.trim_trailing_blanks()
-       |> String.match?(~q/(?<![\w])(?!(?:and|or|not)\z)[A-Za-z_]\w*\s*\z/i),
+       |> String.match?(~q/(?<![\w$])(?!(?:and|or|not)\z)[A-Za-z_]\w*\s*\z/i),
        do: :call,
        else: :group
   end
@@ -1033,7 +1033,7 @@ defmodule InfluxElixir.Client.Local.InfluxQLCheck do
   def check_unsigned(whole, at, masked_rest) do
     # Read from the text, not from the clauses: a clause behind one that is overflowing
     # may not read at all, and the overflow stands first.
-    ~q/(?<![\w])(?:limit|offset|slimit|soffset)[ \t\n]\s*(\d+)/i
+    ~q/(?<![\w$.])(?:limit|offset|slimit|soffset)[ \t\n]\s*(\d+)/i
     |> Regex.scan(masked_rest, return: :index)
     |> Enum.find_value(fn [_all, {from, length}] ->
       if masked_rest |> binary_part(from, length) |> String.to_integer() > SQLLimits.uint64_max(),

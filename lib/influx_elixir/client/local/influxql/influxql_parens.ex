@@ -23,7 +23,7 @@ defmodule InfluxElixir.Client.Local.InfluxQLParens do
   require InfluxQLLex
 
   # `now()` has parentheses of its own, which are no grouping.
-  @parens ~q/(?<![\w])now\s*\(\s*\)|[()]/i
+  @parens ~q/(?<![\w$.])now\s*\(\s*\)|[()]/i
 
   @doc """
   `nil` when the parentheses of the `WHERE` balance, else the engine's error with its position.

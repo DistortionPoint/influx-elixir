@@ -106,16 +106,28 @@ defmodule InfluxElixir.Client.Local.SQLLiteral do
   @spec quote_identifier(binary()) :: binary()
   def quote_identifier(name), do: ~s|"#{String.replace(name, "\"", "\"\"")}"|
 
+  @schema_prefixes [
+    "public.iox.",
+    "public.information_schema.",
+    "public.system.",
+    "iox.",
+    "information_schema.",
+    "system."
+  ]
+
   @doc """
-  How the engine words the name of a relation in an error: a reference of
-  several lower case words (`iox.m`, `public.iox.m`) as written, any other
-  name as `render_identifier/1` words it.
+  How the engine words the name of a relation in an error: a reference with a
+  known catalog/schema prefix (`iox.`, `public.iox.`, `information_schema.`,
+  `system.`) keeps its prefix and formats the table name with
+  `render_identifier/1`; any other name is formatted with
+  `render_identifier/1`.
   """
   @spec render_qualifier(binary()) :: binary()
   def render_qualifier(name) do
-    if Regex.match?(~r/\A[a-z_][a-z0-9_]*(?:\.[a-z_][a-z0-9_]*)+\z/, name),
-      do: name,
-      else: render_identifier(name)
+    case Enum.find(@schema_prefixes, &String.starts_with?(name, &1)) do
+      nil -> render_identifier(name)
+      prefix -> prefix <> render_identifier(String.replace_prefix(name, prefix, ""))
+    end
   end
 
   @doc "The `$name` placeholder's name, or `nil`."

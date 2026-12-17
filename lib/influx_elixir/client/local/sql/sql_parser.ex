@@ -45,6 +45,7 @@ defmodule InfluxElixir.Client.Local.SQLParser do
     SQLQualifier,
     SQLRewrite,
     SQLSelect,
+    SQLShow,
     SQLSyntax,
     SQLTable,
     SQLTime,
@@ -159,7 +160,8 @@ defmodule InfluxElixir.Client.Local.SQLParser do
   def parse_select(sql, opts \\ []) do
     with {:ok, scrubbed} <- SQLLexer.scrub(sql),
          :ok <- syntax(sql, opts),
-         {:ok, text} <- unwrap(rewrite(scrubbed, opts)),
+         {:ok, rewritten} <- rewrite(scrubbed, opts),
+         {:ok, text} <- unwrap(rewritten),
          {:ok, cte_sources, main_sql} <- split_ctes(String.trim(fold_identifiers(text, opts))),
          {:ok, ctes} <- parse_ctes(cte_sources),
          {:ok, main} <- parse_single_select(main_sql) do
@@ -177,9 +179,19 @@ defmodule InfluxElixir.Client.Local.SQLParser do
     if Keyword.get(opts, :identifiers, :fold) == :exact, do: :ok, else: SQLSyntax.check(sql)
   end
 
-  @spec rewrite(binary(), keyword()) :: binary()
+  @spec rewrite(binary(), keyword()) :: {:ok, binary()} | {:error, term()}
   defp rewrite(sql, opts) do
-    if Keyword.get(opts, :identifiers, :fold) == :exact, do: sql, else: SQLRewrite.apply(sql)
+    if Keyword.get(opts, :identifiers, :fold) == :exact do
+      {:ok, sql}
+    else
+      rewritten = SQLRewrite.apply(sql)
+
+      case SQLShow.rewrite(rewritten) do
+        :nomatch -> {:ok, rewritten}
+        {:ok, query, _measurement} -> {:ok, query}
+        {:error, _error} = error -> error
+      end
+    end
   end
 
   # A query in parentheses is the query (`(SELECT ...)`, `((SELECT ...))`). An

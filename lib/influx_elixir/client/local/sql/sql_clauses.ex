@@ -463,7 +463,7 @@ defmodule InfluxElixir.Client.Local.SQLClauses do
 
   @spec date_bin_interval(binary()) :: [binary()]
   defp date_bin_interval(column) do
-    case SQLMask.run(~r/(?i)\bDATE_BIN\s*\(\s*INTERVAL\s+'([^']+)'/u, column) do
+    case SQLMask.run(~r/(?i)(?<![\w$."])DATE_BIN\s*\(\s*INTERVAL\s+'([^']+)'/u, column) do
       [_full, interval] -> [interval]
       nil -> []
     end

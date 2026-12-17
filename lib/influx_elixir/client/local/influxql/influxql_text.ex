@@ -180,7 +180,7 @@ defmodule InfluxElixir.Client.Local.InfluxQLText do
     |> mask_regex_literals()
   end
 
-  @regex_context ~S/(?:\A|\bSELECT|\bFROM|\bGROUP\s+BY|[,(]|\bAS)(?:\s*(?:[A-Za-z_]\w*|"[^"]*")\s*\.\s*|\s*\.\s*)*/
+  @regex_context ~S/(?:\A|(?<![\w$.])(?:SELECT|FROM|GROUP\s+BY|AS)|[,(])(?:\s*(?:[A-Za-z_]\w*|"[^"]*")\s*\.\s*|\s*\.\s*)*/
 
   @doc "The regex pattern string for contexts where a `/.../` regular expression literal may start."
   @spec regex_context_pattern() :: binary()

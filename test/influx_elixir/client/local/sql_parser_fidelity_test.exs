@@ -1892,6 +1892,77 @@ defmodule InfluxElixir.Client.Local.SQLParserFidelityTest do
                   ~S[Schema error: No field named "fÉ". Valid fields are m.".a", m."99", m."a""b", m.host, m.time, m.v.]
               }} =
                Local.query_sql(conn, "UPDATE m SET v = FÉ", database: "test_db")
+
+      assert {:ok, :written} =
+               Local.write(
+                 conn,
+                 "a\\ b,host=a v=10 1000\na.b,host=a v=10 1000",
+                 database: "test_db",
+                 precision: :nanosecond
+               )
+
+      assert {:error,
+              %{
+                status: 500,
+                body:
+                  ~S[Schema error: No field named nosuch. Valid fields are iox."a b".host, iox."a b".time, iox."a b".v.]
+              }} =
+               Local.query_sql(conn, ~S[SELECT nosuch FROM iox."a b"], database: "test_db")
+
+      assert {:error,
+              %{
+                status: 500,
+                body:
+                  ~S[Schema error: No field named nosuch. Valid fields are "a.b".host, "a.b".time, "a.b".v.]
+              }} =
+               Local.query_sql(conn, ~S[SELECT nosuch FROM "a.b"], database: "test_db")
+
+      assert {:error, %{status: 400, body: show_num_err}} =
+               Local.query_sql(conn, "SHOW COLUMNS FROM 1", database: "test_db")
+
+      assert show_num_err =~ "Client.Local: unsupported SQL: show columns from 1"
+
+      assert {:ok, [%{"v" => 20}]} =
+               Local.query_sql(
+                 conn,
+                 ~S[SELECT v FROM m WHERE host LIKE 'a%' ESCAPE $$\$$ AND ] <>
+                   ~S[host LIKE 'a%' ESCAPE E'\\' AND v = 20],
+                 database: "test_db"
+               )
+
+      assert {:error,
+              %{
+                status: 500,
+                body:
+                  "Arrow error: Invalid argument error: Unable to represent 99999999999 days in a signed 32-bit integer"
+              }} =
+               Local.query_sql(
+                 conn,
+                 "SELECT INTERVAL 99999999999L days",
+                 database: "test_db"
+               )
+
+      assert :ok = Local.check_sql("SHOW TABLES")
+      assert :ok = Local.check_sql("SHOW COLUMNS FROM m")
+      assert :ok = Local.check_sql("DESCRIBE m")
+
+      assert {:error, %{status: 400, body: iql_limit_param_err}} =
+               Local.query_influxql(
+                 conn,
+                 "SELECT v FROM m WHERE (v = $limit) AND (v = $where) AND v = $from / 2 AND v = $as / 2",
+                 database: "test_db"
+               )
+
+      assert iql_limit_param_err =~ "a bind parameter in a condition"
+
+      assert {:error, %{status: 400, body: iql_show_limit_param_err}} =
+               Local.query_influxql(
+                 conn,
+                 "SHOW MEASUREMENTS WHERE v = $limit AND v = $from / 2 AND v = $as / 2",
+                 database: "test_db"
+               )
+
+      assert iql_show_limit_param_err =~ "a bind parameter in a condition"
     end
   end
 end
