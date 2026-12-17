@@ -90,7 +90,17 @@ jobs:
 
       - run: mix deps.get
 
+      - name: Check for unreleased changes
+        run: |
+          unreleased=$(awk '/^## \[Unreleased\]/{flag=1; next} /^## \[/{flag=0} flag && NF' CHANGELOG.md)
+          if [ -n "$unreleased" ]; then
+            echo "HAS_UNRELEASED=true" >> "$GITHUB_ENV"
+          else
+            echo "HAS_UNRELEASED=false" >> "$GITHUB_ENV"
+          fi
+
       - name: Auto-increment patch version
+        if: env.HAS_UNRELEASED == 'true'
         run: |
           current=$(grep '@version "' mix.exs | sed 's/.*@version "\(.*\)"/\1/')
           IFS='.' read -r major minor patch <<< "$current"
@@ -103,6 +113,7 @@ jobs:
       # before publishing so the Hex package carries the heading; fails the
       # release if the heading did not land.
       - name: Date the CHANGELOG release
+        if: env.HAS_UNRELEASED == 'true'
         run: |
           heading="## [$VERSION] - $(date -u +%Y-%m-%d)"
           awk -v heading="$heading" '{ print } $0 == "## [Unreleased]" && !done { print ""; print heading; done = 1 }' CHANGELOG.md > CHANGELOG.md.new
@@ -110,11 +121,13 @@ jobs:
           grep -qxF "$heading" CHANGELOG.md
 
       - name: Publish to Hex.pm
+        if: env.HAS_UNRELEASED == 'true'
         run: mix hex.publish --yes
         env:
           HEX_API_KEY: ${{ secrets.HEX_API_KEY }}
 
       - name: Commit version bump and tag
+        if: env.HAS_UNRELEASED == 'true'
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
@@ -124,6 +137,26 @@ jobs:
           git push origin main --tags
 
       - name: Create GitHub release
-        run: gh release create "v${{ env.VERSION }}" --generate-notes
+        run: |
+          for tag in $(git tag --list 'v*' --sort=version:refname | tail -n 5); do
+            if gh release view "$tag" >/dev/null 2>&1; then
+              continue
+            fi
+            ver="${tag#v}"
+            notes_file=$(mktemp)
+            awk -v ver="$ver" '$0 ~ "^## \\[" ver "\\]" {flag=1; next} /^## \[/ {flag=0} flag' CHANGELOG.md > "$notes_file"
+            created=false
+            for attempt in 1 2 3; do
+              if gh release view "$tag" >/dev/null 2>&1 || gh release create "$tag" --generate-notes || gh release create "$tag" --title "$tag" --notes-file "$notes_file"; then
+                created=true
+                break
+              fi
+              sleep $((attempt * 5))
+            done
+            rm -f "$notes_file"
+            if [ "$created" != "true" ]; then
+              exit 1
+            fi
+          done
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
