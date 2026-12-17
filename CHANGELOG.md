@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.83] - 2026-12-17
+
 ### Fixed
 - **`Client.Local` SQL modules (`SQLLiteral`, `SQLExpr`, `SQLParser`, `SQLSelect`, `SQLQualifier`, `SQLLimit`, `SQLPredicate`, and `SQLRewrite`) used `\w` (which in Erlang `:re` without `(*UCP)` only matches ASCII `[a-zA-Z0-9_]`) for unquoted identifiers and `$name` placeholders after `SQLIdentifiers.normalize/1` unwrapped non-ASCII identifiers (`fé`, `$fé`), `Client.Local.SQLMask.hide_inner_from/1` matched `$is DISTINCT FROM m` as `IS DISTINCT FROM`, `Client.Local.InfluxQLSelectCheck` matched `$1a` as the number `1` followed by leftover `a` in `number_leftover?/1`, `Client.Local.InfluxQLParser` and `Client.Local.InfluxQLGroup` keyword boundary regexes matched `$`-prefixed and `.`-prefixed names (`SELECT m.into FROM m`, `WHERE m.limit = 1 GROUP BY host`), and `Client.Local.InfluxQLQuery` matched unmasked `now(` and `OR` inside string literals in `tagless_where/1` and `no_column/1` (`SHOW MEASUREMENTS WHERE nosuch = 'a or b'`).**
   `SQLLiteral`, `SQLExpr`, `SQLParser`, `SQLSelect`, `SQLQualifier`, `SQLLimit`, `SQLPredicate`, and `SQLRewrite` now match Unicode letters and numbers via `[\p{L}\p{N}_]` for unquoted column names, table aliases, CTE names, and `$name` placeholders, `SQLMask.hide_inner_from/1` anchors `IS [NOT] DISTINCT FROM` with `(?<![\w$."])` and `(?![\w$])`, `InfluxQLParser`, `InfluxQLGroup`, and `InfluxQLSelectCheck` anchor keyword, number, and dotted-name regexes with `(?<![\w$.])`, and `InfluxQLQuery.tagless_where/1` and `InfluxQLQuery.no_column/1` scan `InfluxQLText.mask_literals/1` with `(?<![\w$.])`.
