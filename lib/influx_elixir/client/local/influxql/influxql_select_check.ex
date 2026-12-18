@@ -116,7 +116,7 @@ defmodule InfluxElixir.Client.Local.InfluxQLSelectCheck do
   # duration, a wildcard, a regular expression, a parenthesis or a bind parameter. Any other
   # character (`,`, `#`, `)`, a `.` with no digit after it) is where the engine expects a field.
   @spec field_start?(binary()) :: boolean()
-  defp field_start?(text), do: Regex.match?(~q/^(?:[A-Za-z_"'*\/(\d]|\.\d|\$\w)/, text)
+  defp field_start?(text), do: Regex.match?(~q/^(?:[A-Za-z_"'*\/(\d]|\.\d|\$[\w"])/, text)
 
   # `DISTINCT` is read by the select list, not refused as a reserved word.
   @spec reserved_item?(binary()) :: boolean()
@@ -545,7 +545,7 @@ defmodule InfluxElixir.Client.Local.InfluxQLSelectCheck do
       text
       |> binary_part(0, at)
       |> InfluxQLLex.trim_trailing_blanks()
-      |> String.match?(~q/[A-Za-z_]\w*\z/)
+      |> String.match?(~q/(?<![\w$.])[A-Za-z_]\w*\z/)
 
   @spec dangling_dot_body(:alias | :field, non_neg_integer(), non_neg_integer(), binary()) ::
           binary()
@@ -637,7 +637,7 @@ defmodule InfluxElixir.Client.Local.InfluxQLSelectCheck do
   defp argument_hit(text, start, whole) do
     masked = mask_regex_columns(text)
 
-    ~q/[A-Za-z_]\w*\s*\(\s*([A-Za-z_]\w*)/
+    ~q/(?<![\w$.])[A-Za-z_]\w*\s*\(\s*([A-Za-z_]\w*)/
     |> Regex.scan(masked, return: :index)
     |> Enum.find_value(fn [_all, {from, _length}] ->
       <<_skip::binary-size(from), word_and_rest::binary>> = masked
@@ -705,7 +705,7 @@ defmodule InfluxElixir.Client.Local.InfluxQLSelectCheck do
   @spec wildcard_hit(binary(), non_neg_integer(), binary()) ::
           {non_neg_integer(), binary()} | nil
   defp wildcard_hit(text, start, whole) do
-    ~q{[A-Za-z_]\w*\s*\(\s*(?:/(?:[^/\\]|\\.)+/\s*(?=[^)\s])|\*\s*(?=,\s*\)))}
+    ~q{(?<![\w$.])[A-Za-z_]\w*\s*\(\s*(?:/(?:[^/\\]|\\.)+/\s*(?=[^)\s])|\*\s*(?=,\s*\)))}
     |> Regex.scan(text, return: :index)
     |> Enum.find_value(fn [{from, length}] ->
       {start + from, InfluxQLError.syntax_error_body(:failure, start + from + length, whole)}

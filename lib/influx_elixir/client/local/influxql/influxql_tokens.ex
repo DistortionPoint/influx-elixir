@@ -503,7 +503,7 @@ defmodule InfluxElixir.Client.Local.InfluxQLTokens do
   defp word_token("NOT", word, rest, acc) do
     if Regex.match?(~q/^\s*(?!(?:AND|OR)\b)[A-Za-z_0-9."']/i, rest),
       do: {:syntax_error, :nom, InfluxQLLex.trim_blanks(rest)},
-      else: tokenize(rest, [{:ident, word} | acc])
+      else: operand_token({:ident, word}, rest, acc)
   end
 
   # `AND` or `OR` where an operand is wanted is a name when a quote, a glued character or a

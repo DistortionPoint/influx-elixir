@@ -151,30 +151,27 @@ defmodule InfluxElixir.Client.Local.SQLDdl do
 
   @spec virtual([SQLTokenizer.token()]) :: SQLError.t() | nil
   defp virtual([{:word, _p, "TABLE", _l, _c} | rest]) do
-    rest =
-      case rest do
-        [
-          {:word, _p1, "IF", _l1, _c1},
-          {:word, _p2, "NOT", _l2, _c2},
-          {:word, _p3, "EXISTS", _l3, _c3} | after_exists
-        ] ->
-          after_exists
-
-        _no_condition ->
-          rest
-      end
-
-    after_name("VIRTUAL", "USING", ["USING"], rest)
+    after_name("VIRTUAL", "USING", ["USING"], skip_if_not_exists(rest))
   end
 
   defp virtual(_tokens), do: nil
+
+  @spec skip_if_not_exists([SQLTokenizer.token()]) :: [SQLTokenizer.token()]
+  defp skip_if_not_exists([
+         {:word, _p1, "IF", _l1, _c1},
+         {:word, _p2, "NOT", _l2, _c2},
+         {:word, _p3, "EXISTS", _l3, _c3} | after_exists
+       ]),
+       do: after_exists
+
+  defp skip_if_not_exists(tokens), do: tokens
 
   # `CREATE kind name ...`: the name, then what the kind wants.
   @spec named_kind(binary(), [SQLTokenizer.token()]) :: SQLError.t() | nil
   defp named_kind(kind, rest) do
     case Map.fetch(@wants, kind) do
       {:ok, {what, goes_on}} -> after_name(kind, what, goes_on, rest)
-      :error -> bare_name(rest)
+      :error -> bare_name(skip_if_not_exists(rest))
     end
   end
 

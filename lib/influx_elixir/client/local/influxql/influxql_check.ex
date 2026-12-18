@@ -779,7 +779,7 @@ defmodule InfluxElixir.Client.Local.InfluxQLCheck do
   defp cr_after_connective(masked_rest, start, where) do
     stop = start + byte_size(where)
 
-    if Regex.match?(~q/(?<![\w$])(?:AND|OR)\z/i, where) and
+    if Regex.match?(~q/(?<![\w$.])(?:AND|OR)\z/i, where) and
          InfluxQLLex.cr_after?(masked_rest, stop),
        do: "\r",
        else: ""
@@ -832,7 +832,7 @@ defmodule InfluxElixir.Client.Local.InfluxQLCheck do
         Regex.match?(~q/\A[ \t\r\n(+\-]*\z/, before) ->
           :where_unparsed
 
-        Regex.match?(~q/(?:(?:\A|[^\w$])(?:AND|OR)|=~|!~|!=|<>|<=|>=|=|<|>)\z/i, before) ->
+        Regex.match?(~q/(?:(?:\A|[^\w$.])(?:AND|OR)|=~|!~|!=|<>|<=|>=|=|<|>)\z/i, before) ->
           {:operand_after, byte_size(before)}
 
         true ->
@@ -865,7 +865,7 @@ defmodule InfluxElixir.Client.Local.InfluxQLCheck do
     if text
        |> binary_part(0, at)
        |> InfluxQLLex.trim_trailing_blanks()
-       |> String.match?(~q/(?<![\w$])(?!(?:and|or|not)\z)[A-Za-z_]\w*\s*\z/i),
+       |> String.match?(~q/(?<![\w$.])(?!(?:and|or|not)\z)[A-Za-z_]\w*\s*\z/i),
        do: :call,
        else: :group
   end

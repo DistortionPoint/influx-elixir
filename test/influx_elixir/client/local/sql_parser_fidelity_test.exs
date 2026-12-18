@@ -379,6 +379,53 @@ defmodule InfluxElixir.Client.Local.SQLParserFidelityTest do
                )
 
       assert ins_with_cols_err =~ "Client.Local: INSERT with a WITH with a column list"
+
+      assert {:ok, :written} =
+               Local.write(conn, "m,host=a distincté=9i 1704067200000000000", database: "cte_db")
+
+      assert {:ok, [%{"m" => 9}]} =
+               Local.query_sql(conn, "SELECT min(distincté) AS m FROM m", database: "cte_db")
+
+      for {bad_stmt, token} <- [
+            {"DELETE$1", "DELETE$1"},
+            {"DELETEé", "DELETEé"},
+            {"INSERT$1", "INSERT$1"},
+            {"UPDATE$1", "UPDATE$1"},
+            {"VALUES$1", "VALUES$1"},
+            {"FROM$1", "FROM$1"},
+            {"case$1", "case$1"},
+            {"caseé", "caseé"}
+          ] do
+        assert {:error, %{status: 400, body: stmt_err}} =
+                 Local.execute_sql(conn, bad_stmt, database: "cte_db")
+
+        assert stmt_err =~ "Expected: an SQL statement, found: #{token} at Line: 1, Column: 1"
+      end
+
+      for bare_create <- [
+            "CREATE SEQUENCE IF NOT EXISTS",
+            "CREATE EXTENSION IF NOT EXISTS"
+          ] do
+        assert {:error, %{status: 400, body: bare_err}} =
+                 Local.execute_sql(conn, bare_create, database: "cte_db")
+
+        assert bare_err =~ "Expected: identifier, found: EOF"
+      end
+
+      assert {:error, %{status: 400, body: create_db_err}} =
+               Local.execute_sql(conn, "CREATE DATABASE dbé", database: "cte_db")
+
+      assert create_db_err == "Error during planning: DDL not supported: CreateCatalog"
+
+      assert {:error, %{status: 400, body: prep_err}} =
+               Local.execute_sql(conn, "PREPARE p$1 AS SELECT 1", database: "cte_db")
+
+      assert prep_err == "Error during planning: Statement not supported: Prepare"
+
+      assert {:error, %{status: 400, body: iq_neg_not_err}} =
+               Local.query_influxql(conn, "SELECT u FROM m WHERE - -not = 1", database: "cte_db")
+
+      assert iq_neg_not_err =~ "unexpected unary expression"
     end
 
     test "InfluxQL lone selector expressions, time expressions, transforms, and SQL WHERE/LIKE/bounds edges" do

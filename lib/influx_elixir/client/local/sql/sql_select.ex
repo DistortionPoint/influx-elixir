@@ -704,7 +704,7 @@ defmodule InfluxElixir.Client.Local.SQLSelect do
     # `distinct` and `n`: only `COUNT` and `SUM` take a `DISTINCT` (see `distinct_column/5`).
     case Regex.run(one_arg, body) do
       [_full, func, expr_str] ->
-        if Regex.match?(~r/\A\s*DISTINCT(?![\w$])/iu, expr_str),
+        if Regex.match?(~r/\A\s*DISTINCT(?![\p{L}\p{N}_$])/iu, expr_str),
           do: {:error, SQLError.refusal("invalid aggregate: #{col}")},
           else: parse_agg_expr(col, func, expr_str, alias_name, qualifier)
 

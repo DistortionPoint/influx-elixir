@@ -174,7 +174,7 @@ defmodule InfluxElixir.Client.Local.SQLStatement do
 
       # The parser reads a statement that begins with `CASE` as the start of an expression, and
       # its error is wherever that expression ends (`case x` is `Expected: WHEN, found: EOF`).
-      Regex.match?(~r/\Acase\b/i, rest) ->
+      Regex.match?(~r/\Acase(?![\p{L}\p{N}_$])/iu, rest) ->
         SQLError.refusal(
           "a statement that starts with CASE: the engine's parser reads it as an expression"
         )
@@ -270,10 +270,10 @@ defmodule InfluxElixir.Client.Local.SQLStatement do
     text = statement |> String.trim() |> String.replace_suffix(";", "") |> String.trim()
 
     cond do
-      Regex.match?(~r/\A(?:GRANT|REVOKE|DENY)\b/i, text) ->
+      Regex.match?(~r/\A(?:GRANT|REVOKE|DENY)(?![\p{L}\p{N}_$])/iu, text) ->
         SQLGrant.display(text)
 
-      Regex.match?(~r/\AMERGE\b/i, text) ->
+      Regex.match?(~r/\AMERGE(?![\p{L}\p{N}_$])/iu, text) ->
         merge_display(text)
 
       Regex.match?(~r/\A[A-Za-z_][\w$]*(?:\s+[A-Za-z_][\w$]*)*\z/, text) ->

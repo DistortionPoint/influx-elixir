@@ -212,7 +212,7 @@ defmodule InfluxElixir.Client.Local.SQLParser do
   defp unwrap_rest(body, "", _text), do: unwrap(body)
 
   defp unwrap_rest(_body, rest, text) do
-    if Regex.match?(~r/\A(?:ORDER|LIMIT|OFFSET|FETCH)\b/iu, rest),
+    if Regex.match?(~r/\A(?:ORDER|LIMIT|OFFSET|FETCH)(?![\p{L}\p{N}_$])/iu, rest),
       do:
         {:error,
          SQLError.refusal(

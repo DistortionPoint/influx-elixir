@@ -253,7 +253,7 @@ defmodule InfluxElixir.Client.Local.SQLQuery do
   @spec grant_object(binary()) :: binary()
   defp grant_object(statement) do
     cond do
-      not Regex.match?(~r/\A\s*(?:GRANT|REVOKE|DENY)\b/i, statement) ->
+      not Regex.match?(~r/\A\s*(?:GRANT|REVOKE|DENY)(?![\p{L}\p{N}_$])/iu, statement) ->
         ""
 
       object = Regex.run(~r/\bON\s+((?:ALL|FUTURE)\s+[A-Za-z]+|[A-Za-z]+)\b/i, statement) ->
@@ -318,7 +318,7 @@ defmodule InfluxElixir.Client.Local.SQLQuery do
   end
 
   # A name: a word or a quoted one, dotted.
-  @object ~S{(?:[\w$]+|"(?:[^"]|"")*")(?:\.(?:[\w$]+|"(?:[^"]|"")*"))*}
+  @object ~S/(?:[\p{L}_][\p{L}\p{N}_$]*|"(?:[^"]|"")*")(?:\.(?:[\p{L}_][\p{L}\p{N}_$]*|"(?:[^"]|"")*"))*/
 
   # Regexes nested in a list cannot be module attributes on OTP 28, so the
   # table is a function.
@@ -328,40 +328,44 @@ defmodule InfluxElixir.Client.Local.SQLQuery do
       # Statements the engine answers with rows. The ones the double does
       # not model (EXPLAIN, SHOW TABLES, DESCRIBE) reach its parser and are
       # refused by name there, not reported as unimplemented.
-      {~r/^(?i)(?:SELECT|WITH|EXPLAIN|SHOW|DESC|DESCRIBE)\b|^\(/, :query},
-      {~r/^(?i)DELETE\b/, :delete},
-      {~r/^(?i)VALUES\b/, {:refusal, "a VALUES statement: the double reads no VALUES rows"}},
-      {~r/^(?i)FROM\b/,
+      {~r/^(?i)(?:SELECT|WITH|EXPLAIN|SHOW|DESC|DESCRIBE)(?![\p{L}\p{N}_$])|^\(/u, :query},
+      {~r/^(?i)DELETE(?![\p{L}\p{N}_$])/u, :delete},
+      {~r/^(?i)VALUES(?![\p{L}\p{N}_$])/u,
+       {:refusal, "a VALUES statement: the double reads no VALUES rows"}},
+      {~r/^(?i)FROM(?![\p{L}\p{N}_$])/u,
        {:refusal, "a query that begins with FROM: the engine reads it, this double does not"}},
-      {~r/^(?i)SET\s+TIME\s+ZONE\b/,
+      {~r/^(?i)SET\s+TIME\s+ZONE(?![\p{L}\p{N}_$])/u,
        {:refusal,
         "SET TIME ZONE: the engine's error for it prints the statement as it parsed it, " <>
           "which the double does not"}},
-      {~r/^(?i)INSERT\b/, :insert},
-      {~r/^(?i)UPDATE\b/, :update},
-      {~r/^(?i)CREATE\s+(?:OR\s+REPLACE\s+)?VIEW\b/,
+      {~r/^(?i)INSERT(?![\p{L}\p{N}_$])/u, :insert},
+      {~r/^(?i)UPDATE(?![\p{L}\p{N}_$])/u, :update},
+      {~r/^(?i)CREATE\s+(?:OR\s+REPLACE\s+)?VIEW(?![\p{L}\p{N}_$])/u,
        {:planning, "DDL not supported: CreateView"}},
-      {~r/^(?i)CREATE\s+DATABASE\s+(?:IF\s+NOT\s+EXISTS\s+)?#{@object}\s*;?\s*$/,
+      {~r/^(?i)CREATE\s+DATABASE\s+(?:IF\s+NOT\s+EXISTS\s+)?#{@object}\s*;?\s*$/u,
        {:planning, "DDL not supported: CreateCatalog"}},
-      {~r/^(?i)CREATE\s+SCHEMA\s+(?:IF\s+NOT\s+EXISTS\s+)?#{@object}\s*;?\s*$/,
+      {~r/^(?i)CREATE\s+SCHEMA\s+(?:IF\s+NOT\s+EXISTS\s+)?#{@object}\s*;?\s*$/u,
        {:planning, "DDL not supported: CreateCatalogSchema"}},
-      {~r/^(?i)DROP\s+SCHEMA\s+(?:IF\s+EXISTS\s+)?#{@object}(?:\s+(?:CASCADE|RESTRICT))?\s*;?\s*$/,
+      {~r/^(?i)DROP\s+SCHEMA\s+(?:IF\s+EXISTS\s+)?#{@object}(?:\s+(?:CASCADE|RESTRICT))?\s*;?\s*$/u,
        {:planning, "DDL not supported: DropCatalogSchema"}},
-      {~r/^(?i)(?:CREATE|DROP)\s+(?:DATABASE|SCHEMA)\b/,
+      {~r/^(?i)(?:CREATE|DROP)\s+(?:DATABASE|SCHEMA)(?![\p{L}\p{N}_$])/u,
        {:refusal,
         "that CREATE or DROP of a database or a schema: the engine's error for it is not modelled"}},
-      {~r/^(?i)CREATE\s+TABLE\b/, {:planning, "DDL not supported: CreateMemoryTable"}},
-      {~r/^(?i)DROP\s+VIEW\b/, {:planning, "DDL not supported: DropView"}},
-      {~r/^(?i)DROP\s+TABLE\b/, {:planning, "DDL not supported: DropTable"}},
-      {~r/^(?i)(?:COMMIT|ROLLBACK)\s*;?\s*$/,
+      {~r/^(?i)CREATE\s+TABLE(?![\p{L}\p{N}_$])/u,
+       {:planning, "DDL not supported: CreateMemoryTable"}},
+      {~r/^(?i)DROP\s+VIEW(?![\p{L}\p{N}_$])/u, {:planning, "DDL not supported: DropView"}},
+      {~r/^(?i)DROP\s+TABLE(?![\p{L}\p{N}_$])/u, {:planning, "DDL not supported: DropTable"}},
+      {~r/^(?i)(?:COMMIT|ROLLBACK)\s*;?\s*$/u,
        {:planning, "Statement not supported: TransactionEnd"}},
-      {~r/^(?i)START\s+TRANSACTION\s*;?\s*$/,
+      {~r/^(?i)START\s+TRANSACTION\s*;?\s*$/u,
        {:planning, "Statement not supported: TransactionStart"}},
-      {~r/^(?i)SET\s+[\w.]+\s*(?:=|TO\b)\s*\S/,
+      {~r/^(?i)SET\s+[\p{L}_][\p{L}\p{N}_$.]*\s*(?:=|TO(?![\p{L}\p{N}_$]))\s*\S/u,
        {:planning, "Statement not supported: SetVariable"}},
-      {~r/^(?i)PREPARE\s+\w+\s+AS\s+\S/, {:planning, "Statement not supported: Prepare"}},
-      {~r/^(?i)DEALLOCATE\s+\w+\s*;?\s*$/, {:planning, "Statement not supported: Deallocate"}},
-      {~r/^(?i)EXEC(?:UTE)?\s+\w+\s*(?:\([^)]*\))?\s*;?\s*$/,
+      {~r/^(?i)PREPARE\s+[\p{L}_][\p{L}\p{N}_$]*\s+AS\s+\S/u,
+       {:planning, "Statement not supported: Prepare"}},
+      {~r/^(?i)DEALLOCATE\s+[\p{L}_][\p{L}\p{N}_$]*\s*;?\s*$/u,
+       {:planning, "Statement not supported: Deallocate"}},
+      {~r/^(?i)EXEC(?:UTE)?\s+[\p{L}_][\p{L}\p{N}_$]*\s*(?:\([^)]*\))?\s*;?\s*$/u,
        {:planning, "Statement not supported: Execute"}}
     ]
   end
