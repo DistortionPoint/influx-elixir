@@ -1,8 +1,6 @@
 ---
 trigger: glob
-globs:
-  - "test/**/*"
-  - "mix/**/*"
+globs: "test/**/*, mix/**/*"
 description: Testing, contract test invariants, and ExUnit standards for InfluxElixir
 ---
 
@@ -15,9 +13,9 @@ description: Testing, contract test invariants, and ExUnit standards for InfluxE
   - Run unit tests: `mix test`
   - Run a specific test file or line: `mix test test/my_test.exs` or `mix test path/to/test.exs:123`
   - Limit failures when debugging: `mix test --max-failures n`
-- **One Test Run at a Time**: NEVER run more than one test process (`mix test`, `MIX_ENV=test mix test --cover`, `ExUnit`, or `mix dialyzer`) concurrently. Wait for one test run to finish completely before starting another.
+- **One `mix` Command at a Time**: NEVER run multiple `mix` commands in parallel and NEVER chain multiple `mix` commands in a single shell invocation (`mix a && mix b`). Run one single `mix` command per `run_command` call and wait for it to complete before starting another.
 - **Subagents NEVER Run Tests**: Subagents must NEVER run `mix test`, `MIX_ENV=test mix test --cover`, integration tiers, `ExUnit.start`/`ExUnit.run`, `mix run` loading test files, or `mix dialyzer`. Subagents may only edit files and run at most a single `mix compile`. Only the main agent runs test and quality suites, sequentially.
-- **Test-Env Compile Gate**: Because `test/support/` is only compiled in `:test`, always verify `MIX_ENV=test mix compile --force --warnings-as-errors` when modifying `lib/` or `test/support/`.
+- **Test-Env Compile Gate**: Because `test/support/` is only compiled in `:test`, always verify `MIX_ENV=test mix compile --warnings-as-errors` when modifying `lib/` or `test/support/`.
 - **Bounding Untrusted Binary Probes**: Any test or probe that feeds corrupt/untrusted counts or frames into binary parsers (e.g., Flight/FlatBuffers/Protobuf frames) must run inside a `spawn_monitor` process with `Process.flag(:max_heap_size, %{size: 5_000_000, kill: true})` so a bug cannot OOM the BEAM VM.
 
 ## 2. Test Tiers & Custom `mix test` Runner (`InfluxElixir.MixTestArgs`)

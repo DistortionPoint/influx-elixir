@@ -1,7 +1,6 @@
 ---
 trigger: glob
-globs:
-  - "lib/**/*"
+globs: "lib/**/*"
 description: Library implementation rules, optional dependency constraints, and Credo/Dialyzer standards for lib/
 ---
 
