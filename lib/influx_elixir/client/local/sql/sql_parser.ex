@@ -490,7 +490,7 @@ defmodule InfluxElixir.Client.Local.SQLParser do
          :ok <- check_single_select(scannable, sql),
          {:ok, %{rest: rest} = split} <- split_select(sql),
          :ok <- SQLLimit.check(rest, sql) do
-      [next] = Regex.run(~r/^\w*/u, rest)
+      [next] = Regex.run(~r/^[\p{L}\p{N}_]*/u, rest)
 
       if next == "" or String.upcase(next) in @clause_keywords,
         do: {:ok, split},

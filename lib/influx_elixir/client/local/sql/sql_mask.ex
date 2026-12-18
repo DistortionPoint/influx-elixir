@@ -62,7 +62,13 @@ defmodule InfluxElixir.Client.Local.SQLMask do
 
   defp scan(<<c::utf8, rest::binary>>, config, acc, last) do
     byte = if c < 128, do: c, else: ?x
-    scan(rest, config, [<<c::utf8>> | acc], next_last(config, last, byte))
+
+    token =
+      if not config.backslash and c >= 128 and SQLIdentifiers.word_char?(c),
+        do: :binary.copy("x", byte_size(<<c::utf8>>)),
+        else: <<c::utf8>>
+
+    scan(rest, config, [token | acc], next_last(config, last, byte))
   end
 
   defp scan(<<_byte, rest::binary>>, config, acc, _last),

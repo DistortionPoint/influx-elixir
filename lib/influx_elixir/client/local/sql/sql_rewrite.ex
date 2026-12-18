@@ -39,7 +39,7 @@ defmodule InfluxElixir.Client.Local.SQLRewrite do
   @doc "Whether the statement (a plain `SELECT`, once `SQLSyntax` has read it) has an `INTO`."
   @spec into?(binary()) :: boolean()
   def into?(sql) do
-    String.valid?(sql) and Regex.match?(~r/(?<![\w$])into\b/i, sql) and
+    String.valid?(sql) and Regex.match?(~r/(?<![\p{L}\p{N}_$])into(?![\p{L}\p{N}_$])/iu, sql) and
       sql |> tokens([]) |> without_into() |> elem(1)
   end
 

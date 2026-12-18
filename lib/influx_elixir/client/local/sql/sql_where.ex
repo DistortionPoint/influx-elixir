@@ -230,11 +230,12 @@ defmodule InfluxElixir.Client.Local.SQLWhere do
     # Only the end of a keyword at top level, with no word character following, can complete one
     # of them.
     if state.depth == 0 and closes_keyword?(text, rest) do
-      between = state.between or Regex.match?(~r/(?<![\w.$])BETWEEN\s*$/iu, tail)
+      between = state.between or Regex.match?(~r/(?<![\p{L}\p{N}_.$])BETWEEN\s*$/iu, tail)
 
       distinct =
-        (state.distinct and not Regex.match?(~r/(?<![\w.$])(?:THEN|ELSE|END)\s*$/iu, tail)) or
-          Regex.match?(~r/(?<![\w.$])IS\s+(?:NOT\s+)?DISTINCT\s+FROM\s*$/iu, tail)
+        (state.distinct and
+           not Regex.match?(~r/(?<![\p{L}\p{N}_.$])(?:THEN|ELSE|END)\s*$/iu, tail)) or
+          Regex.match?(~r/(?<![\p{L}\p{N}_.$])IS\s+(?:NOT\s+)?DISTINCT\s+FROM\s*$/iu, tail)
 
       %{state | buf: buf, tail: tail, between: between, distinct: distinct}
     else

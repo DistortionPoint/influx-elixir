@@ -213,7 +213,10 @@ defmodule InfluxElixir.Client.Local.SQLDmlInsert do
   # `WITH name AS (`: what the parser says before the body; the body is not read.
   @spec with_head([token()]) ::
           {:ok, source(), [token()]} | {:error, SQLError.t()} | {:refuse, SQLDml.reason()}
-  defp with_head([{:word, _p, name, _l, _c} | rest]) when name not in ["RECURSIVE"] do
+  defp with_head([{:word, _p, "RECURSIVE", _l, _c} | _rest]),
+    do: {:refuse, "a WITH the double does not read"}
+
+  defp with_head([{kind, _p, _name, _l, _c} | rest]) when kind in [:word, :quoted] do
     case rest do
       [{:word, _p2, "AS", _l2, _c2}, {:symbol, "(", _u, _l3, _c3} | _more] ->
         {:ok, {:unmodelled, "an insert whose source is a WITH"}, []}
@@ -229,7 +232,7 @@ defmodule InfluxElixir.Client.Local.SQLDmlInsert do
     end
   end
 
-  defp with_head(_tokens), do: {:refuse, "a WITH the double does not read"}
+  defp with_head([token | _rest]), do: {:error, SQLDdl.expected("identifier", token)}
 
   @spec table_source([token()], token()) ::
           {:ok, source(), [token()]} | {:error, SQLError.t()} | {:refuse, SQLDml.reason()}

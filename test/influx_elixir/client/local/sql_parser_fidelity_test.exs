@@ -313,6 +313,72 @@ defmodule InfluxElixir.Client.Local.SQLParserFidelityTest do
                )
 
       assert flux_err =~ "Client.Local: unsupported filter(): bad: 1"
+
+      assert {:ok, :written} =
+               Local.write(
+                 conn,
+                 ~s|m,host=a éjoin=1i,joiné=2i,fromé=3i,whereé=4i,ésum=5i,ébetween=6i,éis=7i,éinto=8i 1704067200000000000|,
+                 database: "cte_db"
+               )
+
+      assert {:ok,
+              [
+                %{
+                  "éjoin" => 1,
+                  "joiné" => 2,
+                  "fromé" => 3,
+                  "whereé" => 4,
+                  "ésum" => 5,
+                  "éinto" => 8
+                }
+              ]} =
+               Local.query_sql(
+                 conn,
+                 "SELECT éjoin, joiné, fromé, whereé, ésum, éinto FROM m " <>
+                   "WHERE ébetween = 6 AND éis = 7",
+                 database: "cte_db"
+               )
+
+      refute SQLRewrite.into?("SELECT éinto, intoé FROM m")
+
+      assert {:error, %{status: 500, body: no_from_err}} =
+               Local.query_sql(conn, "SELECT 1, fromé, whereé", database: "cte_db")
+
+      assert no_from_err =~ ~s|No field named "fromé"|
+
+      assert {:ok, [%{"éjoin" => 1}]} =
+               Local.query_sql(conn, "SELECT É.éjoin FROM m É", database: "cte_db")
+
+      assert {:error, %{status: 400, body: "Client.Local: unsupported SQL: " <> _rest}} =
+               SQLParser.parse_select("SELECT * FROM m AS t É", identifiers: :exact)
+
+      assert {:error, %{status: 400, body: ins_with_as_err}} =
+               Local.execute_sql(conn, ~s|INSERT INTO m WITH "cte" X|, database: "cte_db")
+
+      assert ins_with_as_err =~ "Expected: AS, found: X"
+
+      assert {:error, %{status: 400, body: ins_with_id_err}} =
+               Local.execute_sql(conn, "INSERT INTO m WITH 1", database: "cte_db")
+
+      assert ins_with_id_err =~ "Expected: identifier, found: 1"
+
+      assert {:error, %{status: 400, body: ins_with_table_err}} =
+               Local.execute_sql(
+                 conn,
+                 ~s|INSERT INTO nosuch WITH "cte" AS (SELECT 1) SELECT 1|,
+                 database: "cte_db"
+               )
+
+      assert ins_with_table_err =~ "table 'public.iox.nosuch' not found"
+
+      assert {:error, %{status: 400, body: ins_with_cols_err}} =
+               Local.execute_sql(
+                 conn,
+                 ~s|INSERT INTO m WITH "cte" (a) AS (SELECT 1) SELECT 1|,
+                 database: "cte_db"
+               )
+
+      assert ins_with_cols_err =~ "Client.Local: INSERT with a WITH with a column list"
     end
 
     test "InfluxQL lone selector expressions, time expressions, transforms, and SQL WHERE/LIKE/bounds edges" do

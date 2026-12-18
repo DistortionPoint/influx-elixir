@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **`Client.Local.SQLMask.scan/4` preserved unquoted non-ASCII SQL identifier characters (`<<c::utf8>>` where `not config.backslash`, `c >= 128`, and `SQLIdentifiers.word_char?(c)`) instead of masking them to ASCII word filler bytes, causing ASCII `\w` / `\b` / `word_byte?` boundary checks across `SQLParser`, `SQLNoFrom`, `SQLSelect`, `SQLClauses`, `SQLLimit`, `SQLDistinctOn`, `SQLQualifier`, and `SQLPredicate` to split identifiers at non-ASCII character boundaries (`SELECT éjoin, joiné, fromé, whereé, ésum FROM m`, `SELECT 1, fromé, whereé`), `Client.Local.SQLParser.check_clauses/1` used `~r/^\w*/u` for trailing token checks after `FROM <table>` (`SELECT * FROM m AS t É`), `Client.Local.SQLWhere.append/3` and `Client.Local.SQLRewrite.into?/1` used `\w` word boundaries on unmasked SQL (`WHERE ébetween = 6 AND éis = 7`, `SELECT éinto, intoé FROM m`), and `Client.Local.SQLDmlInsert.with_head/1` did not match double-quoted CTE names or report `Expected: identifier` on non-identifier tokens after `WITH` (`INSERT INTO m WITH "cte" X`, `INSERT INTO nosuch WITH "cte" AS (SELECT 1) SELECT 1`, `INSERT INTO m WITH 1`).**
+  `SQLMask.scan/4` now replaces non-ASCII SQL word characters (`not config.backslash`, `c >= 128`, and `SQLIdentifiers.word_char?(c)`) with `:binary.copy("x", byte_size(<<c::utf8>>))` so byte offsets stay exact while non-ASCII identifier characters act as word bytes in masked SQL scans, `SQLParser.check_clauses/1`, `SQLWhere.append/3`, and `SQLRewrite.into?/1` use Unicode `[\p{L}\p{N}_]` boundaries, and `SQLDmlInsert.with_head/1` accepts `:quoted` CTE names and returns `SQLDdl.expected("identifier", token)` for non-identifier tokens after `WITH`.
+
 ## [0.1.83] - 2026-12-17
 
 ### Fixed
