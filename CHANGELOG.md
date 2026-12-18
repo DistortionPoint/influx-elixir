@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.84] - 2026-12-18
+
 ### Fixed
 - **`Client.Local.SQLQuery.statement_kinds/0`, `Client.Local.SQLQuery.grant_object/1`, and `Client.Local.SQLStatement` used ASCII `\b` and `\w` boundaries for statement head keywords and object names (`DELETE$1`, `DELETEé`, `INSERT$1`, `UPDATE$1`, `VALUES$1`, `FROM$1`, `case$1`, `caseé`, `CREATE DATABASE dbé`, `PREPARE p$1 AS SELECT 1`), `Client.Local.SQLDdl.named_kind/2` did not skip `IF NOT EXISTS` before checking for a missing identifier (`CREATE SEQUENCE IF NOT EXISTS`, `CREATE EXTENSION IF NOT EXISTS`), `Client.Local.SQLSelect.parse_agg_column_arg/4` and `Client.Local.SQLParser.unwrap_rest/3` used ASCII `\w` / `\b` boundaries on unmasked SQL (`SELECT min(distincté) FROM m`), `Client.Local.InfluxQLTokens.word_token/4` bypassed `operand_token/3` unary minus checks for the identifier `not` (`WHERE - -not = 1`), and `Client.Local.InfluxQLCheck` and `Client.Local.InfluxQLSelectCheck` omitted `.` in keyword/call lookbehinds and `"` in `field_start?/1` (`$"p1"`).**
   `SQLQuery`, `SQLStatement`, `SQLSelect`, and `SQLParser` now use `[\p{L}\p{N}_$]` Unicode identifier boundaries, `SQLDdl.named_kind/2` skips optional `IF NOT EXISTS` via `skip_if_not_exists/1` before `bare_name/1`, `InfluxQLTokens.word_token/4` routes `"NOT"` through `operand_token/3`, and `InfluxQLCheck` and `InfluxQLSelectCheck` include `.` in `(?<![\w$.])` lookbehinds and `\$[\w"]` in `field_start?/1`.
