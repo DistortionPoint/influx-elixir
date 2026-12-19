@@ -55,7 +55,7 @@ defmodule InfluxElixir.Client.Local.SQLParser do
   # The one place a SELECT is cut into its parts. A measurement name is
   # quoted, or bare with escaped spaces ("my\ measurement") — everything up
   # to the first unescaped space. `rest` is whatever follows the table.
-  @select_pattern ~r/(?i)^\s*SELECT\s+(?<distinct>DISTINCT\s+)?(?<columns>.+?)(?<=\S)\s+FROM\s+(?:"(?<quoted>[^"]+)"(?!\.)|(?<bare>(?:[^\s\\]|\\.)+))\s*(?<rest>.*)$/su
+  @select_pattern ~r/(?i)^\s*SELECT\s+(?<distinct>DISTINCT(?:\s+|\s*(?=\()))?(?<columns>.+?)(?<=\S)\s+FROM\s+(?:"(?<quoted>[^"]+)"(?!\.)|(?<bare>(?:[^\s\\]|\\.)+))\s*(?<rest>.*)$/su
 
   @typedoc false
   @typep split :: %{
@@ -447,7 +447,7 @@ defmodule InfluxElixir.Client.Local.SQLParser do
   end
 
   @spec having?(binary()) :: boolean()
-  defp having?(rest), do: SQLMask.match?(~r/(?i)(?<![\w$."])HAVING\b/u, rest)
+  defp having?(rest), do: SQLMask.match?(~r/(?i)(?<![\w$."])HAVING(?![\w$])/u, rest)
 
   # `SELECT DISTINCT a, b FROM t GROUP BY ... HAVING ...`: the groups the `HAVING` keeps
   # (with its checks), then the distinct rows of them, then `ORDER BY` and `LIMIT`. A
@@ -479,7 +479,7 @@ defmodule InfluxElixir.Client.Local.SQLParser do
   # called `offset` or `over` (both fine on the engine) is not mistaken for
   # one; string literals are blanked first so `note = 'select from join'`
   # is not either.
-  @unsupported_construct ~r/(?i)(?<![\w$."])(?:(JOIN|UNION|EXCEPT|INTERSECT)\b|(OVER)\s*\(|(ROLLUP|CUBE)\s*\(|(GROUPING)\s+SETS\b|FROM\s*\(\s*(VALUES)\b)/u
+  @unsupported_construct ~r/(?i)(?<![\w$."])(?:(JOIN|UNION|EXCEPT|INTERSECT)(?![\w$])|(OVER)\s*\(|(ROLLUP|CUBE)\s*\(|(GROUPING)\s+SETS(?![\w$])|FROM\s*\(\s*(VALUES)(?![\w$]))/u
   @clause_keywords ~w(WHERE GROUP HAVING ORDER LIMIT OFFSET)
 
   @spec check_clauses(binary()) :: {:ok, split()} | {:error, term()}
@@ -515,7 +515,7 @@ defmodule InfluxElixir.Client.Local.SQLParser do
   # otherwise be read as a string literal.
   @spec check_single_select(binary(), binary()) :: :ok | {:error, term()}
   defp check_single_select(scannable, sql) do
-    if length(Regex.scan(~r/(?i)(?<![\w$."])SELECT\b/u, scannable)) > 1,
+    if length(Regex.scan(~r/(?i)(?<![\w$."])SELECT(?![\w$])/u, scannable)) > 1,
       do: {:error, SQLError.refusal("unsupported SQL construct SUBQUERY: #{sql}")},
       else: :ok
   end

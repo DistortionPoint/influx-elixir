@@ -32,7 +32,8 @@ defmodule InfluxElixir.Client.Local.SQLIdentifiers do
                group by order asc desc nulls first last limit offset as with cross join
                interval true false cast having union except intersect minus left right inner
                full natural outer using window qualify fetch all case when then else end
-               escape over filter within rollup cube grouping values into similar exists)
+               escape over filter within rollup cube grouping values into similar exists
+               unsigned precision varying without zone array)
 
   # The one definition of a number token: a hexadecimal value (`0x` in lower case, digits
   # optional) or decimal digits with an optional fraction and exponent (`1e` is `1` and the
@@ -53,12 +54,12 @@ defmodule InfluxElixir.Client.Local.SQLIdentifiers do
 
   defp scan(<<?", rest::binary>>, acc) do
     {name, rest} = quoted_or_rest(rest, ?")
-    scan(rest, [quoted_identifier(name) | acc])
+    scan(rest, [after_quote_space(rest), quoted_identifier(name) | acc])
   end
 
   defp scan(<<?$, rest::binary>>, acc) do
     {name, rest} = take_span(rest)
-    scan(rest, [[?$, name] | acc])
+    scan(rest, [before_quote_space(rest), [?$, name] | acc])
   end
 
   defp scan(sql, acc) do
@@ -71,7 +72,7 @@ defmodule InfluxElixir.Client.Local.SQLIdentifiers do
       {word, rest} = take_span(sql, true)
       down = String.downcase(word, :ascii)
       folded = if String.contains?(down, "$"), do: [?", down, ?"], else: down
-      scan(rest, [folded | acc])
+      scan(rest, [before_quote_space(rest), folded | acc])
     else
       scan(rest, [<<c::utf8>> | acc])
     end
@@ -114,10 +115,21 @@ defmodule InfluxElixir.Client.Local.SQLIdentifiers do
     end
   end
 
-  # What keeps the text after a number a token of its own: a space where a word follows, or
-  # where an `L` was dropped (`1L'a'` is `1` and the string, not `1'a'`).
+  # What keeps the text after a number a token of its own: a space where a word or quoted
+  # identifier follows, or where an `L` was dropped (`1L'a'` is `1` and the string, not `1'a'`).
   @spec separator(char(), boolean()) :: binary()
-  defp separator(c, dropped?), do: if(dropped? or word_char?(c), do: " ", else: "")
+  defp separator(c, dropped?),
+    do: if(dropped? or word_char?(c) or c == ?\", do: " ", else: "")
+
+  @spec before_quote_space(binary()) :: binary()
+  defp before_quote_space(<<?", _rest::binary>>), do: " "
+  defp before_quote_space(_rest), do: ""
+
+  @spec after_quote_space(binary()) :: binary()
+  defp after_quote_space(<<c::utf8, _rest::binary>>),
+    do: if(word_char?(c) or c == ?$, do: " ", else: "")
+
+  defp after_quote_space(_rest), do: ""
 
   @spec quoted_or_rest(binary(), char()) :: {binary(), binary()}
   defp quoted_or_rest(text, mark) do

@@ -115,7 +115,10 @@ defmodule InfluxElixir.Client.Local.SQLSelect do
   def aggregate_query?(sql) do
     masked = SQLMask.mask(sql)
 
-    Regex.match?(~r/(?i)(?<![\w$."])(?:DATE_BIN\s*\(|GROUP\s+BY\b|HAVING\b)/u, masked) or
+    Regex.match?(
+      ~r/(?i)(?<![\w$."])(?:DATE_BIN\s*\(|GROUP\s+BY(?![\w$])|HAVING(?![\w$]))/u,
+      masked
+    ) or
       Regex.match?(@aggregate_call, masked) or Regex.match?(@influxql_call, masked)
   end
 
@@ -589,7 +592,7 @@ defmodule InfluxElixir.Client.Local.SQLSelect do
           {:ok, column()} | {:error, term()}
   defp parse_agg_column(col, body, alias_name, qualifier) do
     count_star = ~r/(?i)^\s*COUNT\s*\(\s*\*\s*\)\s*$/u
-    distinct = ~r/(?i)^\s*(COUNT|SUM)\s*\(\s*DISTINCT\s+(.+?)(?<=\S)\s*\)\s*$/us
+    distinct = ~r/(?i)^\s*(COUNT|SUM)\s*\(\s*DISTINCT(?:\s+|\s*(?=\())(.+?)(?<=\S)\s*\)\s*$/us
 
     cond do
       Regex.match?(count_star, body) ->

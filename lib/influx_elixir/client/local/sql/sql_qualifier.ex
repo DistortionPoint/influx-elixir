@@ -25,7 +25,7 @@ defmodule InfluxElixir.Client.Local.SQLQualifier do
   # Keywords that can follow a table name are clauses (or constructs), never an alias.
   @not_an_alias ~w(AS WHERE GROUP ORDER LIMIT JOIN CROSS INNER LEFT RIGHT FULL OUTER NATURAL UNION EXCEPT INTERSECT HAVING OFFSET ON USING)
 
-  @cross_join_pattern ~r/(?i)((?<![\w$."])FROM\s+(?:"[^"]+"(?!\.)|(?:[^\s\\]|\\.)+)(?:\s+(?:AS\s+)?(?!CROSS\b)(?:"[^"]+"|[\p{L}\p{N}_]+))?)\s+CROSS\s+JOIN\s+("[^"]+"(?!\.)|(?:[^\s\\]|\\.)+)(?:\s+(?:AS\s+)?(?!(?:#{Enum.join(@not_an_alias, "|")})\b)("[^"]+"|[\p{L}\p{N}_]+))?/u
+  @cross_join_pattern ~r/(?i)((?<![\w$."])FROM\s+(?:"[^"]+"(?!\.)|(?:[^\s\\]|\\.)+)(?:\s+(?:AS\s+)?(?!CROSS(?![\w$]))(?:"[^"]+"|[\p{L}\p{N}_]+))?)\s+CROSS\s+JOIN\s+("[^"]+"(?!\.)|(?:[^\s\\]|\\.)+)(?:\s+(?:AS\s+)?(?!(?:#{Enum.join(@not_an_alias, "|")})(?![\w$]))("[^"]+"|[\p{L}\p{N}_]+))?/u
 
   @doc """
   Takes the right side of a `CROSS JOIN` out of the text, with the names it is
@@ -67,7 +67,7 @@ defmodule InfluxElixir.Client.Local.SQLQualifier do
   # alias from FROM and the `qualifier.` prefixes outside string literals.
   # A keyword after the table is a clause (or an unsupported construct that
   # `check_clauses/1` will name), never an alias.
-  @from_alias_pattern ~r/(?i)(?<![\w$."])(FROM\s+("[^"]+"(?!\.)|(?:[^\s\\(,]|\\.)(?:[^\s\\,]|\\.)*))(?:\s+(?:AS\s+)?(?!(?:#{Enum.join(@not_an_alias, "|")})\b)("[^"]+"|[\p{L}\p{N}_]+))?/u
+  @from_alias_pattern ~r/(?i)(?<![\w$."])(FROM\s+("[^"]+"(?!\.)|(?:[^\s\\(,]|\\.)(?:[^\s\\,]|\\.)*))(?:\s+(?:AS\s+)?(?!(?:#{Enum.join(@not_an_alias, "|")})(?![\w$]))("[^"]+"|[\p{L}\p{N}_]+))?/u
 
   @doc """
   The text without the qualifiers of its table (and of the joined one), the
@@ -278,7 +278,7 @@ defmodule InfluxElixir.Client.Local.SQLQualifier do
          SQLTable.dotted_reference?(q))
   end
 
-  @clause_words ~r/(?<![\w$."])(WHERE|GROUP\s+BY|HAVING|ORDER\s+BY|LIMIT|OFFSET|SELECT|FROM)\b/i
+  @clause_words ~r/(?<![\w$."])(WHERE|GROUP\s+BY|HAVING|ORDER\s+BY|LIMIT|OFFSET|SELECT|FROM)(?![\w$])/i
 
   # Where each clause of the query itself (not of a call or a subquery in parentheses) starts.
   @spec clause_starts(binary()) :: [{non_neg_integer(), atom()}]

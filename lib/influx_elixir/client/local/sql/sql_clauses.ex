@@ -38,7 +38,7 @@ defmodule InfluxElixir.Client.Local.SQLClauses do
 
   @limit_start SQLLimit.start_source()
 
-  @group_clause ~r/(?i)((?<![\w$."])GROUP\s+BY\s+)(.+?)(?<=\S)(?=\s+HAVING\b|\s+ORDER\b|\s+#{@limit_start}|\s*$)/su
+  @group_clause ~r/(?i)((?<![\w$."])GROUP\s+BY\s+)(.+?)(?<=\S)(?=\s+HAVING(?![\w$])|\s+ORDER(?![\w$])|\s+#{@limit_start}|\s*$)/su
   @order_clause ~r/(?i)((?<![\w$."])ORDER\s+BY\s+)(.+?)(?<=\S)(?=\s+#{@limit_start}|\s*$)/su
 
   @doc """

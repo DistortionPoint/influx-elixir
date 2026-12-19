@@ -2199,6 +2199,35 @@ defmodule InfluxElixir.Client.Local.SQLParserFidelityTest do
                Local.execute_sql(conn, "#é", database: "test_db")
 
       assert hash_stmt_err =~ "Expected: an SQL statement, found: #é at Line: 1, Column: 1"
+
+      assert {:ok,
+              [
+                %{
+                  "v" => 20,
+                  "a" => 1,
+                  "p" => 5,
+                  "unsigned" => 20,
+                  "precision" => 20.0,
+                  "varying" => "a",
+                  "array" => 20
+                }
+              ]} =
+               Local.query_sql(
+                 conn,
+                 ~s|SELECT"v"AS"v",1"a",$p"p",v::int "unsigned",v::double "precision",host::char "varying",v::int "array"FROM"m"WHERE"v"=20|,
+                 database: "test_db",
+                 params: %{"p" => 5}
+               )
+
+      assert {:ok, [%{"cd" => 2, "sd" => 30}]} =
+               Local.query_sql(
+                 conn,
+                 "SELECT COUNT(DISTINCT(v)) AS cd, SUM(DISTINCT(v)) AS sd FROM m",
+                 database: "test_db"
+               )
+
+      assert {:error, %{status: 400, body: "Client.Local: unsupported DISTINCT query: " <> _rest}} =
+               Local.query_sql(conn, "SELECT DISTINCT(v) FROM m", database: "test_db")
     end
   end
 end
