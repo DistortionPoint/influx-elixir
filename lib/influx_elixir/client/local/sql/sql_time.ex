@@ -59,7 +59,7 @@ defmodule InfluxElixir.Client.Local.SQLTime do
   @type comparand ::
           {:ok, bound()} | {:error, {:number, binary()} | SQLError.t()}
 
-  @now_pattern ~r/^now\(\)((?:\s*[+-]\s*INTERVAL\s*'[^']*')*)$/iu
+  @now_pattern ~r/^now\s*\(\s*\)((?:\s*[+-]\s*INTERVAL\s*'[^']*')*)$/iu
   @interval_term ~r/([+-])\s*INTERVAL\s*'([^']*)'/iu
 
   @int64_max SQLLimits.int64_max()

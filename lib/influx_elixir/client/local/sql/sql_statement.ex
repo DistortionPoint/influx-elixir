@@ -120,7 +120,7 @@ defmodule InfluxElixir.Client.Local.SQLStatement do
   # number as `X'<digits>'`.
   @prefixed ~r/\A([Uu]&|[NEXBRnexbr])'(.*)\z/su
   @at ~r/\A@@?[\p{L}\p{N}_$]*/u
-  @hash ~r/\A(?:##|#\w*)/u
+  @hash ~r/\A(?:##|#[\p{L}\p{N}_$]*)/u
   @word ~r/\A[\p{L}_][\p{L}\p{N}_$]*/u
   @symbols [
     "<>",

@@ -22,7 +22,7 @@ defmodule InfluxElixir.Client.Local.SQLTable do
   @modelled ~w(tables columns schemata)
   @part ~S/(?:[\p{L}_][\p{L}\p{N}_$]*|"(?:[^"]|"")+")/
   @part_regex ~r/[\p{L}_][\p{L}\p{N}_$]*|"(?:[^"]|"")+"/u
-  @reference "(?:#{@part}(?:\\.#{@part})*)"
+  @reference "(?:#{@part}(?:\\s*\\.\\s*#{@part})*)"
   @dotted_reference Regex.compile!("\\A#{@part}(?:\\.#{@part})+\\z", "u")
 
   # The engine's own tables, in the order it lists them, with their columns in the order it

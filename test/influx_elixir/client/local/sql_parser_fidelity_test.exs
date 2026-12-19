@@ -2123,6 +2123,82 @@ defmodule InfluxElixir.Client.Local.SQLParserFidelityTest do
                  "SHOW MEASUREMENTS WHERE nosuch = 'a or b'",
                  database: "test_db"
                )
+
+      assert {:ok, :written} =
+               Local.write(
+                 conn,
+                 "m,host=a offset=10i,limit=20i 1000",
+                 database: "test_db",
+                 precision: :nanosecond
+               )
+
+      assert {:ok, [%{"offset" => 10}]} =
+               Local.query_sql(
+                 conn,
+                 "SELECT offset FROM m WHERE offset + 1 > 10 AND limit - 1 > 10 AND offset * 2 = 20 ORDER BY offset + 1",
+                 database: "test_db"
+               )
+
+      assert {:ok, [%{"c" => 1, "offset" => 10}, %{"c" => 2}]} =
+               Local.query_sql(
+                 conn,
+                 "SELECT offset, count(*) AS c FROM m GROUP BY offset HAVING count(*) > 0 ORDER BY offset",
+                 database: "test_db"
+               )
+
+      for bad_limit_sql <- [
+            "SELECT v FROM m WHERE v > 0 LIMIT foo",
+            "SELECT v FROM m ORDER BY v LIMIT foo",
+            "SELECT count(*) FROM m GROUP BY host LIMIT foo",
+            "SELECT count(*) FROM m GROUP BY host HAVING count(*) > 0 LIMIT foo"
+          ] do
+        assert {:error, %{status: 500, body: "Schema error: No field named foo."}} =
+                 Local.query_sql(conn, bad_limit_sql, database: "test_db")
+      end
+
+      for del_sql <- [
+            ~s|DELETE FROM m "where" WHERE v = 10|,
+            ~s|DELETE FROM m "join" WHERE v = 10|,
+            ~s|DELETE FROM m AS "SELECT" WHERE v = 10|,
+            ~s|DELETE FROM m AS "M" WHERE v = 10|
+          ] do
+        assert {:error, %{status: 400, body: "Error during planning: DML not supported: Delete"}} =
+                 Local.execute_sql(conn, del_sql, database: "test_db")
+      end
+
+      assert {:error,
+              %{status: 400, body: "Error during planning: DML not supported: Insert Into"}} =
+               Local.execute_sql(
+                 conn,
+                 ~s|INSERT INTO m (host, v) SELECT 'a' AS 'h', 1 "v"|,
+                 database: "test_db"
+               )
+
+      assert {:error, %{status: 400, body: ins_as_eof_err}} =
+               Local.execute_sql(conn, "INSERT INTO m (v) SELECT 1 AS", database: "test_db")
+
+      assert ins_as_eof_err =~ "Expected: an identifier after AS, found: EOF"
+
+      assert {:ok, cols_spaced} =
+               Local.query_sql(conn, "SHOW COLUMNS FROM iox . m", database: "test_db")
+
+      assert {:ok, desc_spaced} =
+               Local.query_sql(conn, "DESCRIBE iox . m", database: "test_db")
+
+      assert Enum.map(cols_spaced, & &1["column_name"]) ==
+               Enum.map(desc_spaced, & &1["column_name"])
+
+      assert {:ok, _rows} =
+               Local.query_sql(
+                 conn,
+                 "SELECT v FROM m WHERE time < now () + INTERVAL '1 day'",
+                 database: "test_db"
+               )
+
+      assert {:error, %{status: 400, body: hash_stmt_err}} =
+               Local.execute_sql(conn, "#é", database: "test_db")
+
+      assert hash_stmt_err =~ "Expected: an SQL statement, found: #é at Line: 1, Column: 1"
     end
   end
 end

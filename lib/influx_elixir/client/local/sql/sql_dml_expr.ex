@@ -444,13 +444,8 @@ defmodule InfluxElixir.Client.Local.SQLDmlExpr do
   defp plain_alias([token | rest]), do: [plain_word(token) | rest]
 
   @spec plain_word(token()) :: token()
-  defp plain_word({kind, printed, _u, line, col} = token) when kind in [:quoted, :string] do
-    name = SQLDmlName.unquote_token(printed)
-
-    if name == "",
-      do: token,
-      else: {:word, name, String.upcase(name), line, col}
-  end
+  defp plain_word({kind, printed, upper, line, col}) when kind in [:quoted, :string],
+    do: {kind, String.downcase(printed), upper, line, col}
 
   defp plain_word(token), do: token
 
@@ -643,25 +638,29 @@ defmodule InfluxElixir.Client.Local.SQLDmlExpr do
     do: select_more(rest, [:star | found])
 
   defp select_items(tokens, found) do
-    with {:ok, item, rest} <- expr(tokens) do
-      {item_alias, rest} = select_alias(rest)
+    with {:ok, item, rest} <- expr(tokens),
+         {:ok, item_alias, rest} <- select_alias(rest) do
       select_more(rest, [{:expr, item, item_alias} | found])
     end
   end
 
-  @spec select_alias([token()]) :: {item_alias(), [token()]}
+  @spec select_alias([token()]) :: {:ok, item_alias(), [token()]} | {:error, SQLError.t()}
   defp select_alias([{:word, _p, "AS", _l, _c}, {kind, printed, _u, _l2, _c2} | rest])
-       when kind in [:word, :quoted],
-       do: {alias_of(kind, printed), rest}
+       when kind in [:word, :quoted, :string],
+       do: {:ok, alias_of(kind, printed), rest}
+
+  defp select_alias([{:word, _p, "AS", _l, _c}, token | _rest]),
+    do: {:error, SQLDdl.expected("an identifier after AS", token)}
 
   defp select_alias([{:word, _p, upper, _l, _c} | _rest] = tokens)
        when upper in @alias_reserved or upper in @join_words,
-       do: {nil, tokens}
+       do: {:ok, nil, tokens}
 
-  defp select_alias([{kind, printed, _upper, _l, _c} | rest]) when kind in [:word, :string],
-    do: {alias_of(kind, printed), rest}
+  defp select_alias([{kind, printed, _upper, _l, _c} | rest])
+       when kind in [:word, :quoted, :string],
+       do: {:ok, alias_of(kind, printed), rest}
 
-  defp select_alias(tokens), do: {nil, tokens}
+  defp select_alias(tokens), do: {:ok, nil, tokens}
 
   # An unquoted alias is folded to lower case, a quoted one is as written.
   @spec alias_of(atom(), binary()) :: name()

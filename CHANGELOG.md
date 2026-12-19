@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **`Client.Local.SQLDmlExpr.plain_word/1` converted quoted table aliases in `DELETE` statements into `:word` tokens that collided with `@alias_reserved`, `@join_words`, and `@as_reserved` (`DELETE FROM m "where" WHERE v = 1`, `DELETE FROM m "join" WHERE v = 1`, `DELETE FROM m AS "SELECT" WHERE v = 1`), `Client.Local.SQLDmlExpr.select_alias/1` omitted `:string` after `AS`, omitted `:quoted` on implicit aliases, and fell through when `AS` was not followed by an identifier (`INSERT INTO m (host, v) SELECT 'a' AS 'h', 1 "v"`, `INSERT INTO m (v) SELECT 1 AS`), `Client.Local.SQLLimit` misclassified columns named `limit` or `offset` before arithmetic/cast operators or `GROUP` / `HAVING` / `ORDER` / `CASE` keywords (`WHERE offset + 1 > 10 AND limit - 1 > 10`, `GROUP BY offset HAVING count(*) > 0 ORDER BY offset`) and did not terminate `WHERE`, `GROUP BY`, `HAVING`, or `ORDER BY` before `LIMIT <name>` / `OFFSET <name>` (`SELECT v FROM m WHERE v > 0 LIMIT foo`, `SELECT v FROM m ORDER BY v LIMIT foo`), `Client.Local.SQLTable.@reference` did not allow whitespace around `.` in `SHOW COLUMNS` and `DESCRIBE` (`SHOW COLUMNS FROM iox . m`, `DESCRIBE iox . m`), `Client.Local.SQLTime.@now_pattern` did not allow whitespace in `now()` (`WHERE time < now () + INTERVAL '1 day'`), and `Client.Local.SQLStatement.@hash` used ASCII `\w*` (`#é`).**
+  `SQLDmlExpr.plain_word/1` now preserves `:quoted` and `:string` token kinds while downcasing their printed text, `SQLDmlExpr.select_alias/1` accepts `[:word, :quoted, :string]` with or without `AS` and returns `SQLDdl.expected("an identifier after AS", token)` when `AS` is not followed by an identifier, `SQLLimit` expands `@limit_keywords`, operator matching in `token/1`, and `@start` identifier matching, `SQLTable.@reference` allows `\s*\.\s*`, `SQLTime.@now_pattern` matches `now\s*\(\s*\)`, and `SQLStatement.@hash` uses `[\p{L}\p{N}_$]*`.
+
 ## [0.1.84] - 2026-12-18
 
 ### Fixed

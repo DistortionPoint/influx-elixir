@@ -21,12 +21,16 @@ defmodule InfluxElixir.Client.Local.SQLLimit do
   @typedoc "A LIMIT or OFFSET as the parser keeps it: a count, a `$name` or none."
   @type clause :: non_neg_integer() | {:param, binary()} | nil
 
-  # What starts a LIMIT or OFFSET clause (rather than a column of that name):
-  # a number, or NULL. A name after them is the engine's schema error, a
-  # negative or fractional number its own, all answered by `check/2`.
-  @start "(?<![\\w$.\"])(?:LIMIT|OFFSET)\\s+(?:-?\\.?[0-9]|NULL\\b|\\$)"
+  @limit_keywords ~w(ASC DESC NULLS LIMIT OFFSET FETCH AND OR XOR NOT IS IN LIKE ILIKE
+    BETWEEN SIMILAR ESCAPE AS CASE WHEN THEN ELSE END GROUP HAVING ORDER BY)
 
-  @limit_keywords ~w(ASC DESC NULLS LIMIT OFFSET AND OR NOT IS IN LIKE ILIKE BETWEEN AS)
+  @not_limit_name Enum.join(@limit_keywords, "|")
+
+  # What starts a LIMIT or OFFSET clause (rather than a column of that name):
+  # a number, NULL, a $name, or an identifier that is not a keyword continuing
+  # an expression or clause. A name after them is the engine's schema error, a
+  # negative or fractional number its own, all answered by `check/2`.
+  @start "(?<![\\w$.\"])(?:LIMIT|OFFSET)\\s+(?:-?\\.?[0-9]|NULL\\b|\\$|(?!(?:#{@not_limit_name})\\b)[\\p{L}_][\\p{L}\\p{N}_]*)"
 
   @typep token ::
            {:count, non_neg_integer()}
@@ -116,7 +120,7 @@ defmodule InfluxElixir.Client.Local.SQLLimit do
       upper == "NULL" ->
         :null
 
-      upper in @limit_keywords or Regex.match?(~r/^[=<>!,)~]/u, token) ->
+      upper in @limit_keywords or Regex.match?(~r/^(?:[=<>!,)~+*\/%|&^:]|-\z)/u, token) ->
         :not_a_clause
 
       match = Regex.run(~r/^\$([\p{L}\p{N}_]+)$/u, token) ->
