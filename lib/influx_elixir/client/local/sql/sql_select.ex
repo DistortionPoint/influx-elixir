@@ -20,6 +20,7 @@ defmodule InfluxElixir.Client.Local.SQLSelect do
     SQLCastType,
     SQLError,
     SQLExpr,
+    SQLLimit,
     SQLLimits,
     SQLLiteral,
     SQLMask,
@@ -116,7 +117,7 @@ defmodule InfluxElixir.Client.Local.SQLSelect do
     masked = SQLMask.mask(sql)
 
     Regex.match?(
-      ~r/(?i)(?<![\w$."])(?:DATE_BIN\s*\(|GROUP\s+BY(?![\w$])|HAVING(?![\w$]))/u,
+      ~r/(?i)(?<![\w$."])(?:DATE_BIN\s*\(|GROUP\s+BY(?![\w$])|#{SQLLimit.having_start_source()})/u,
       masked
     ) or
       Regex.match?(@aggregate_call, masked) or Regex.match?(@influxql_call, masked)

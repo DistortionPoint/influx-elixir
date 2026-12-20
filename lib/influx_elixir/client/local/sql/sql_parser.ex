@@ -447,7 +447,7 @@ defmodule InfluxElixir.Client.Local.SQLParser do
   end
 
   @spec having?(binary()) :: boolean()
-  defp having?(rest), do: SQLMask.match?(~r/(?i)(?<![\w$."])HAVING(?![\w$])/u, rest)
+  defp having?(rest), do: SQLMask.match?(~r/(?i)#{SQLLimit.having_start_source()}/u, rest)
 
   # `SELECT DISTINCT a, b FROM t GROUP BY ... HAVING ...`: the groups the `HAVING` keeps
   # (with its checks), then the distinct rows of them, then `ORDER BY` and `LIMIT`. A
@@ -656,11 +656,8 @@ defmodule InfluxElixir.Client.Local.SQLParser do
   # A column written with its relation is no name of the select list: if the relation is the
   # table's it was read as the column itself, and if it is not it is the schema error, which
   # the double finds before this one.
-  defp unselected_columns({{:expr, {:field, {:qualified, _rel, _col}}}, _direction}, _columns),
-    do: []
-
   defp unselected_columns({{:expr, expr}, _direction}, columns),
-    do: expr |> SQLExpr.columns() |> Enum.reject(&(&1 in columns))
+    do: for(col <- SQLExpr.columns(expr), is_binary(col) and col not in columns, do: col)
 
   @spec readable_expression?({binary() | {:position, binary()} | {:expr, expr()}, direction()}) ::
           boolean()

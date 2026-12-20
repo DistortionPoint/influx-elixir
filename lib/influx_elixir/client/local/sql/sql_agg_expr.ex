@@ -170,7 +170,7 @@ defmodule InfluxElixir.Client.Local.SQLAggExpr do
           aggs: [{binary(), SQLSelect.column()}]
         }
 
-  @having ~r/(?i)(?<![\w$."])HAVING\s+(.+?)(?<=\S)(?:\s+ORDER(?![\w$])|\s+#{SQLLimit.start_source()}|\s*$)/su
+  @having ~r/(?i)#{SQLLimit.having_start_source()}\s+(.+?)(?<=\S)(?:\s+ORDER\s+BY(?![\w$])|\s+#{SQLLimit.start_source()}|\s*$)/su
 
   @doc """
   The `HAVING` of the text after the table, with `groups` the `GROUP BY` items
@@ -231,12 +231,12 @@ defmodule InfluxElixir.Client.Local.SQLAggExpr do
   end
 
   @doc "The columns an expression column reads outside its aggregates."
-  @spec plain_columns(SQLExpr.t()) :: [binary()]
+  @spec plain_columns(SQLExpr.t()) :: [SQLExpr.column_ref()]
   def plain_columns(expr) do
-    for name <- SQLExpr.columns(expr), is_binary(name), not placeholder?(name), do: name
+    for ref <- SQLExpr.columns(expr), not placeholder?(ref), do: ref
   end
 
   @doc "Whether a column name is one of the aggregates' names."
-  @spec placeholder?(binary()) :: boolean()
-  def placeholder?(name), do: Regex.match?(~r/\A__ag\d+__\z/, name)
+  @spec placeholder?(term()) :: boolean()
+  def placeholder?(name), do: is_binary(name) and Regex.match?(~r/\A__ag\d+__\z/, name)
 end

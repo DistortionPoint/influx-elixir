@@ -2228,6 +2228,55 @@ defmodule InfluxElixir.Client.Local.SQLParserFidelityTest do
 
       assert {:error, %{status: 400, body: "Client.Local: unsupported DISTINCT query: " <> _rest}} =
                Local.query_sql(conn, "SELECT DISTINCT(v) FROM m", database: "test_db")
+
+      for bad_rel_sql <- [
+            "SELECT sum(v) + other.v FROM m",
+            "SELECT other.v, count(*) FROM m GROUP BY host",
+            "SELECT other.v + 1, count(*) FROM m GROUP BY host",
+            "SELECT DISTINCT v FROM m ORDER BY other.v + 1"
+          ] do
+        assert {:error, %{status: 500, body: rel_err}} =
+                 Local.query_sql(conn, bad_rel_sql, database: "test_db")
+
+        assert rel_err =~ "Schema error: No field named other.v."
+      end
+
+      assert {:ok, :written} =
+               Local.write(
+                 conn,
+                 "m,host=a group=1i,order=2i,having=3i 1000",
+                 database: "test_db",
+                 precision: :nanosecond
+               )
+
+      assert {:ok, [%{"group" => 1, "order" => 2, "having" => 3}]} =
+               Local.query_sql(
+                 conn,
+                 "SELECT t.group, t.order, t.having FROM m AS t " <>
+                   "WHERE group = 1 AND order = 2 AND having = 3 AND having + 1 = 4 " <>
+                   "ORDER BY group, order, having",
+                 database: "test_db"
+               )
+
+      assert {:ok, [%{"group" => 1, "order" => 2, "having" => 3, "c" => 1}]} =
+               Local.query_sql(
+                 conn,
+                 "SELECT t.group, t.order, t.having, count(*) AS c FROM m AS t " <>
+                   "WHERE group = 1 AND order = 2 AND having = 3 " <>
+                   "GROUP BY group, order, having " <>
+                   "HAVING count(*) > 0 AND group = 1 AND order = 2 AND having = 3 " <>
+                   "ORDER BY group, order, having",
+                 database: "test_db"
+               )
+
+      assert {:error, %{status: 500, body: ord_qual_err}} =
+               Local.query_sql(
+                 conn,
+                 "SELECT v AS x FROM m AS t ORDER BY offset, having, group, order, t.x",
+                 database: "test_db"
+               )
+
+      assert ord_qual_err =~ "Schema error: No field named t.x."
     end
   end
 end

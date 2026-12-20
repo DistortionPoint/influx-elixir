@@ -32,6 +32,12 @@ defmodule InfluxElixir.Client.Local.SQLLimit do
   # negative or fractional number its own, all answered by `check/2`.
   @start "(?<![\\w$.\"])(?:LIMIT|OFFSET)\\s+(?:-?\\.?[0-9]|NULL\\b|\\$|(?!(?:#{@not_limit_name})\\b)[\\p{L}_][\\p{L}\\p{N}_]*)"
 
+  @having_not_next "(?:ASC|DESC|NULLS|AND|OR|XOR|IS|IN|BETWEEN|LIKE|ILIKE)(?![\\w$])|" <>
+                     "ORDER\\s+BY(?![\\w$])|GROUP\\s+BY(?![\\w$])|" <>
+                     "FROM\\s+[\\p{L}\\p{N}_\"$]|#{@start}|[=<>!+*/%|:,]"
+
+  @having_start "(?<![\\w$.\"])(?<!,\\s)(?<!\\bBY\\s)HAVING(?=\\s+(?!#{@having_not_next})\\S)"
+
   @typep token ::
            {:count, non_neg_integer()}
            | {:wide, non_neg_integer()}
@@ -46,6 +52,10 @@ defmodule InfluxElixir.Client.Local.SQLLimit do
   @doc "The source of a regular expression for what starts a LIMIT or OFFSET clause."
   @spec start_source() :: binary()
   def start_source, do: @start
+
+  @doc "The source of a regular expression for what starts a HAVING clause."
+  @spec having_start_source() :: binary()
+  def having_start_source, do: @having_start
 
   @doc """
   Checks that the LIMIT and OFFSET clauses of the text after the table are

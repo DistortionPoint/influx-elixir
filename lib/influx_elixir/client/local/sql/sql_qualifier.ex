@@ -11,6 +11,7 @@ defmodule InfluxElixir.Client.Local.SQLQualifier do
     LineProtocolParser,
     SQLError,
     SQLIdentifiers,
+    SQLLimit,
     SQLLiteral,
     SQLMask,
     SQLTable
@@ -200,7 +201,7 @@ defmodule InfluxElixir.Client.Local.SQLQualifier do
     pattern = qualifier_pattern(qualifiers)
     from_end = from_start + from_length
 
-    clauses = clause_starts(sql)
+    clauses = clause_starts(sql, from_end)
 
     written =
       pattern
@@ -278,17 +279,33 @@ defmodule InfluxElixir.Client.Local.SQLQualifier do
          SQLTable.dotted_reference?(q))
   end
 
-  @clause_words ~r/(?<![\w$."])(WHERE|GROUP\s+BY|HAVING|ORDER\s+BY|LIMIT|OFFSET|SELECT|FROM)(?![\w$])/i
+  @clause_words ~r/(?<![\w$."])(GROUP\s+BY(?![\w$])|#{SQLLimit.having_start_source()}|ORDER\s+BY(?![\w$])|#{SQLLimit.start_source()})/iu
 
   # Where each clause of the query itself (not of a call or a subquery in parentheses) starts.
-  @spec clause_starts(binary()) :: [{non_neg_integer(), atom()}]
-  defp clause_starts(sql) do
+  @spec clause_starts(binary(), non_neg_integer()) :: [{non_neg_integer(), atom()}]
+  defp clause_starts(sql, from_end) do
     masked = SQLMask.mask(sql)
 
-    for [{_at, _length}, {start, size}] <- Regex.scan(@clause_words, masked, return: :index),
-        depth(masked, start) == 0,
-        do: {start, clause(masked |> binary_part(start, size) |> String.upcase())}
+    @clause_words
+    |> Regex.scan(masked, return: :index)
+    |> Enum.reduce({[], :other}, fn [{start, size} | _groups], {acc, current} ->
+      if start >= from_end and depth(masked, start) == 0 do
+        found =
+          next_clause(current, clause(masked |> binary_part(start, size) |> String.upcase()))
+
+        {[{start, found} | acc], found}
+      else
+        {acc, current}
+      end
+    end)
+    |> elem(0)
+    |> Enum.reverse()
   end
+
+  @spec next_clause(atom(), atom()) :: atom()
+  defp next_clause(:order, clause) when clause in [:group, :having], do: :order
+  defp next_clause(:having, :group), do: :having
+  defp next_clause(_current, clause), do: clause
 
   @spec clause(binary()) :: atom()
   defp clause("GROUP" <> _by), do: :group

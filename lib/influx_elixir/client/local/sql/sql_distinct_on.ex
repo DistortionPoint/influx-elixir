@@ -6,7 +6,7 @@ defmodule InfluxElixir.Client.Local.SQLDistinctOn do
   # and `OFFSET`. The `ON` list is taken out of the text so the rest parses as
   # that ordinary select, and put back on the parsed query.
 
-  alias InfluxElixir.Client.Local.{SQLError, SQLLiteral, SQLMask, SQLParser, SQLSelect}
+  alias InfluxElixir.Client.Local.{SQLError, SQLLimit, SQLLiteral, SQLMask, SQLParser, SQLSelect}
 
   @distinct_on ~r/^(\s*SELECT\s+)DISTINCT\s+ON\s*\((.*)$/isu
 
@@ -33,7 +33,7 @@ defmodule InfluxElixir.Client.Local.SQLDistinctOn do
   def check_grouping(_on, sql, columns) do
     if SQLSelect.aggregate_call?(columns) or
          SQLMask.match?(~r/(?<![\w$."])GROUP\s+BY(?![\w$])/iu, sql) or
-         (SQLMask.match?(~r/(?<![\w$."])HAVING(?![\w$])/iu, sql) and
+         (SQLMask.match?(~r/#{SQLLimit.having_start_source()}/iu, sql) and
             SQLSelect.aggregate_call?(sql)) do
       {:error,
        SQLError.not_implemented(

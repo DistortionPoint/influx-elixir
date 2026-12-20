@@ -74,7 +74,7 @@ defmodule InfluxElixir.Client.Local.SQLWhere do
   def parsed(rest) do
     if String.valid?(rest) do
       case SQLMask.run(
-             ~r/(?i)(?<![\w$."])WHERE\s+(.+?)(?<=\S)(?:\s+GROUP(?![\w$])|\s+HAVING(?![\w$])|\s+ORDER(?![\w$])|\s+#{@limit_start}|\s*$)/su,
+             ~r/(?i)(?<![\w$."])WHERE\s+(.+?)(?<=\S)(?:\s+GROUP\s+BY(?![\w$])|\s+#{SQLLimit.having_start_source()}|\s+ORDER\s+BY(?![\w$])|\s+#{@limit_start}|\s*$)/su,
              rest
            ) do
         [_full_match, clauses_str] -> parse_clauses(clauses_str)
