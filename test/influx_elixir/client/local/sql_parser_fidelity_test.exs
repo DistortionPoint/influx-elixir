@@ -2277,6 +2277,49 @@ defmodule InfluxElixir.Client.Local.SQLParserFidelityTest do
                )
 
       assert ord_qual_err =~ "Schema error: No field named t.x."
+
+      assert {:ok, :written} =
+               Local.write(
+                 conn,
+                 "sub_ns v=1i 1000\nsub_ns v=2i 1001\nsub_ns v=3i 1100",
+                 database: "test_db",
+                 precision: :nanosecond
+               )
+
+      assert {:ok, [%{"v" => 3}, %{"v" => 2}, %{"v" => 1}]} =
+               Local.query_sql(
+                 conn,
+                 "SELECT DISTINCT time, v FROM sub_ns ORDER BY time DESC",
+                 database: "test_db"
+               )
+
+      assert {:ok, [%{"mv" => 3}, %{"mv" => 2}, %{"mv" => 1}]} =
+               Local.query_sql(
+                 conn,
+                 "SELECT time, min(v) AS mv FROM sub_ns GROUP BY time ORDER BY time DESC",
+                 database: "test_db"
+               )
+
+      assert {:ok, [%{"mv" => 3}, %{"mv" => 2}, %{"mv" => 1}]} =
+               Local.query_sql(
+                 conn,
+                 "SELECT time AS t, min(v) AS mv FROM sub_ns GROUP BY time ORDER BY t DESC",
+                 database: "test_db"
+               )
+
+      assert {:ok, [_row1, _row2, _row3]} =
+               Local.query_sql(
+                 conn,
+                 "SELECT DISTINCT time FROM sub_ns GROUP BY time HAVING count(*) > 0",
+                 database: "test_db"
+               )
+
+      assert {:ok, [%{"c1" => 3, "c2" => 3}]} =
+               Local.query_sql(
+                 conn,
+                 "SELECT COUNT(DISTINCT time) AS c1, COUNT(DISTINCT(time)) AS c2 FROM sub_ns",
+                 database: "test_db"
+               )
     end
   end
 end

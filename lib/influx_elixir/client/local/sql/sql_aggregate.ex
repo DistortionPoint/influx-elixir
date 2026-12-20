@@ -185,6 +185,9 @@ defmodule InfluxElixir.Client.Local.SQLAggregate do
     spread(values(expr, points), agg, bucket_ts === :scalar)
   end
 
+  defp column_result({:aggregate, :count_distinct, {:field, column}, alias}, points, bucket_ts),
+    do: column_result({:count_distinct, column, alias}, points, bucket_ts)
+
   defp column_result({:aggregate, agg, expr, _alias}, points, _bucket_ts),
     do: compute(agg, values(expr, points))
 
@@ -197,7 +200,7 @@ defmodule InfluxElixir.Client.Local.SQLAggregate do
 
   defp column_result({:count_distinct, column, _alias}, points, _bucket_ts) do
     points
-    |> Enum.map(&SQLRow.column_value(&1, column))
+    |> Enum.map(&SQLRow.sort_value(&1, column))
     |> Enum.reject(&is_nil/1)
     |> Enum.uniq()
     |> length()

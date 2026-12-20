@@ -819,36 +819,16 @@ defmodule InfluxElixir.Client.Local.SQLExecutor do
     points
     |> Enum.uniq_by(fn point -> Enum.map(columns, &SQLRow.sort_value(point, &1)) end)
     |> SQLSort.sort_by_keys(keys)
+    |> apply_order_by(query.order_by)
+    |> apply_limit(query.limit, query.offset)
     |> Enum.map(fn point ->
       Enum.reduce(columns, %{}, fn column, row ->
         SQLRow.put_non_nil(row, column, SQLRow.column_value(point, column))
       end)
     end)
-    |> apply_order_by_rows(query.order_by, nil)
-    |> apply_limit(query.limit, query.offset)
   end
 
-  # `SELECT DISTINCT ... GROUP BY ... HAVING ...`: the groups the `HAVING` keeps, each row
-  # once (sorted by its values, as `execute_distinct_query/2`, unless `ORDER BY` says
-  # otherwise), then `LIMIT`.
   @spec execute_aggregate_query([point()], SQLParser.parsed_query()) :: [map()]
-  defp execute_aggregate_query(points, %{distinct_rows: true} = query) do
-    names = SQLSelect.output_names(query)
-    keys = Enum.map(names, fn name -> {&Map.get(&1, name), :asc} end)
-
-    rows =
-      execute_aggregate_query(points, %{query | distinct_rows: false, limit: nil, offset: nil})
-
-    rows
-    |> Enum.uniq()
-    |> then(fn rows ->
-      if query.order_by == [],
-        do: SQLSort.sort_by_keys(rows, keys),
-        else: rows
-    end)
-    |> apply_limit(query.limit, query.offset)
-  end
-
   defp execute_aggregate_query(
          points,
          %{group_by_interval: nil, group_by_columns: nil} = query
@@ -860,29 +840,71 @@ defmodule InfluxElixir.Client.Local.SQLExecutor do
     |> apply_limit(query.limit, query.offset)
   end
 
+  # `SELECT DISTINCT ... GROUP BY ... HAVING ...`: the groups the `HAVING` keeps, each row
+  # once (sorted by its values, as `execute_distinct_query/2`, unless `ORDER BY` says
+  # otherwise), then `LIMIT`.
+  defp execute_aggregate_query(points, %{distinct_rows: true} = query) do
+    names = SQLSelect.output_names(query)
+    keys = Enum.map(names, fn name -> {fn {_row, sort} -> Map.get(sort, name) end, :asc} end)
+    time_alias = if query.group_by_interval, do: find_time_bucket_alias(query.select_columns)
+
+    points
+    |> grouped_pairs(%{query | order_by: []})
+    |> Enum.uniq_by(fn {_row, sort} -> Enum.map(names, &Map.get(sort, &1)) end)
+    |> SQLSort.sort_by_keys(keys)
+    |> apply_order_by_pairs(query.order_by, time_alias)
+    |> Enum.map(&elem(&1, 0))
+    |> apply_limit(query.limit, query.offset)
+  end
+
+  defp execute_aggregate_query(points, query) do
+    points
+    |> grouped_pairs(query)
+    |> Enum.map(&elem(&1, 0))
+    |> apply_limit(query.limit, query.offset)
+  end
+
   # One group per (DATE_BIN bucket, grouping-column values) — either part
   # may be absent. `GROUP BY DATE_BIN(...), host` gives a row per bucket per
-  # host, as the engine does (verified).
-  defp execute_aggregate_query(points, query) do
+  # host, as the engine does (verified). Each output row is paired with a
+  # sort map carrying nanosecond timestamps and unselected grouped columns.
+  @spec grouped_pairs([point()], SQLParser.parsed_query()) :: [{map(), map()}]
+  defp grouped_pairs(points, query) do
     interval_ns = query.group_by_interval
     columns = query.group_by_columns || []
     time_alias = if interval_ns, do: find_time_bucket_alias(query.select_columns)
     having = prepare_having(query)
-
     hidden = hidden_group_columns(columns, query)
 
     points
     |> Enum.group_by(fn point ->
       {bucket_start(point, interval_ns), Enum.map(columns, &group_value(point, &1))}
     end)
-    |> Enum.flat_map(fn {{bucket_ts, values}, bucket_points} ->
+    |> Enum.flat_map(fn {{bucket_ts, values}, [first | _rest] = bucket_points} ->
+      sort_times = select_sort_times(query.select_columns, first)
+
       query.select_columns
       |> SQLAggregate.reduce_group(having, bucket_points, bucket_ts)
-      |> Enum.map(&with_hidden(&1, hidden, columns, values))
+      |> Enum.map(fn row ->
+        sort = row |> with_hidden(hidden, columns, values) |> Map.merge(sort_times)
+        {row, sort}
+      end)
     end)
-    |> apply_order_by_rows(query.order_by, time_alias)
-    |> Enum.map(&Map.drop(&1, hidden))
-    |> apply_limit(query.limit, query.offset)
+    |> apply_order_by_pairs(query.order_by, time_alias)
+  end
+
+  # Selected `time` grouping columns hold microsecond DateTimes in the output row; their sort
+  # keys keep the group's nanosecond timestamp so sub-microsecond groups sort and deduplicate
+  # in timestamp order.
+  @spec select_sort_times([SQLParser.select_column()], point()) :: map()
+  defp select_sort_times(columns, first) do
+    Enum.reduce(columns, %{}, fn
+      {:grouping_column, "time", output}, acc ->
+        SQLRow.put_non_nil(acc, output, SQLRow.sort_value(first, "time"))
+
+      _other, acc ->
+        acc
+    end)
   end
 
   # The grouped columns an `ORDER BY` names that the select list does not: a group's rows
@@ -940,23 +962,25 @@ defmodule InfluxElixir.Client.Local.SQLExecutor do
 
   # Order aggregate result rows by any output column. `ORDER BY time`
   # on a DATE_BIN query refers to the bucket, whatever its alias.
-  @spec apply_order_by_rows([map()], SQLParser.order_by(), binary() | nil) :: [map()]
-  defp apply_order_by_rows(rows, [], _time_alias), do: rows
+  @spec apply_order_by_pairs([{map(), map()}], SQLParser.order_by(), binary() | nil) ::
+          [{map(), map()}]
+  defp apply_order_by_pairs(pairs, [], _time_alias), do: pairs
 
-  defp apply_order_by_rows(rows, order_by, time_alias) do
+  defp apply_order_by_pairs(pairs, order_by, time_alias) do
     keys =
       Enum.map(order_by, fn
         # An expression is evaluated over the output row (a `SELECT DISTINCT` may order by one).
         {{:expr, expr}, direction} ->
-          {&SQLEval.eval(expr, %{tags: %{}, fields: &1, timestamp: nil, measurement: ""}),
-           direction}
+          {fn {row, _sort} ->
+             SQLEval.eval(expr, %{tags: %{}, fields: row, timestamp: nil, measurement: ""})
+           end, direction}
 
         {column, direction} ->
           key = if column == "time" and time_alias, do: time_alias, else: column
-          {&Map.get(&1, key), direction}
+          {fn {_row, sort} -> Map.get(sort, key) end, direction}
       end)
 
-    SQLSort.sort_by_keys(rows, keys)
+    SQLSort.sort_by_keys(pairs, keys)
   end
 
   # ORDER BY any column on raw rows: `time` sorts by timestamp, anything
