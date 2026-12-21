@@ -162,12 +162,13 @@ defmodule InfluxElixir.Client.Local.InfluxQLExpr do
       match = Regex.run(~r/^(?:\d+\.\d+|\.\d+|\d+)(?![\w.])/, text) ->
         tokenize(InfluxQLLex.rest_after(text, hd(match)), [{:number, hd(match)} | acc])
 
-      match = Regex.run(~r/^("(?:[^"\\]|\\.)+"|[A-Za-z_][\w.]*)(?:::(float|integer))?/, text) ->
+      match =
+          Regex.run(~r/^("(?:[^"\\]|\\.)+"|[A-Za-z_][\w.]*)(?:::(?i:(float|integer)))?/, text) ->
         [all, name | cast] = match
 
         tokenize(
           InfluxQLLex.rest_after(text, all),
-          [name_token(name, List.first(cast)) | acc]
+          [name_token(name, List.first(cast) && String.downcase(List.first(cast))) | acc]
         )
 
       true ->
@@ -450,7 +451,7 @@ defmodule InfluxElixir.Client.Local.InfluxQLExpr do
         error
 
       {nil, {:ref, f}, {:lit, {:int, n}}, true} when n > 0 ->
-        {:multi, name, f, for({:ref, tag} <- tags, do: tag), n}
+        {:multi, name, InfluxQLNames.normalize_time(f), for({:ref, tag} <- tags, do: tag), n}
 
       _other ->
         :error
@@ -477,22 +478,25 @@ defmodule InfluxElixir.Client.Local.InfluxQLExpr do
 
   defp classify_call({:call, name, [argument]}) when name in @aggregates do
     case classify_inner(argument) do
-      {:ok, {:ref, field}} -> {:ok, {:agg, name, field}}
+      {:ok, {:ref, field}} -> {:ok, {:agg, name, InfluxQLNames.normalize_time(field)}}
       _other -> :error
     end
   end
 
   defp classify_call({:call, "percentile", [argument, {:lit, {_kind, n}}]}) do
     case classify_inner(argument) do
-      {:ok, {:ref, field}} -> {:ok, {:agg, "percentile:" <> number_text(n), field}}
-      _other -> :error
+      {:ok, {:ref, field}} ->
+        {:ok, {:agg, "percentile:" <> number_text(n), InfluxQLNames.normalize_time(field)}}
+
+      _other ->
+        :error
     end
   end
 
   defp classify_call({:call, "integral", [argument | unit]}) when length(unit) <= 1 do
     with {:ok, {:ref, field}} <- classify_inner(argument),
          {:ok, ns} <- integral_unit(unit) do
-      {:ok, {:agg, "integral:" <> Integer.to_string(ns), field}}
+      {:ok, {:agg, "integral:" <> Integer.to_string(ns), InfluxQLNames.normalize_time(field)}}
     else
       {:planning, _message} = planning -> planning
       _unread -> :error

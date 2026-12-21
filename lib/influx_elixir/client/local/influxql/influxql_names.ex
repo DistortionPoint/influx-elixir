@@ -75,6 +75,11 @@ defmodule InfluxElixir.Client.Local.InfluxQLNames do
   def time_name?(name) when is_binary(name),
     do: byte_size(name) == 4 and String.downcase(name) == "time"
 
+  @doc "Normalises any spelling of `time` (`TIME`, `Time`) to `\"time\"`, leaving other names as written."
+  @spec normalize_time(binary()) :: binary()
+  def normalize_time(name) when is_binary(name),
+    do: if(time_name?(name), do: "time", else: name)
+
   @doc "Whether an item is the `time` column (in any case)."
   @spec time_item?(item()) :: boolean()
   def time_item?({:column, column, _name}), do: time_name?(column)

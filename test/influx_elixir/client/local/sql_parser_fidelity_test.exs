@@ -2356,6 +2356,29 @@ defmodule InfluxElixir.Client.Local.SQLParserFidelityTest do
                )
 
       assert glued_alias_dot_err =~ "invalid InfluxQL statement at pos 0. Parsing Error: Nom"
+
+      assert {:ok, [%{"vf" => 20.0, "vi" => 21}, %{"vf" => 10.0, "vi" => 11}]} =
+               Local.query_influxql(
+                 conn,
+                 "SELECT v::FLOAT AS vf, v::INTEGER + 1 AS vi FROM m",
+                 database: "test_db"
+               )
+
+      assert {:ok, [%{"ct" => 2, "cd" => 2, "cv" => 2}]} =
+               Local.query_influxql(
+                 conn,
+                 "SELECT count(TIME) AS ct, count(distinct(TIME)) AS cd, count(v) AS cv FROM m",
+                 database: "test_db"
+               )
+
+      assert {:error, %{status: 400, body: mean_time_err}} =
+               Local.query_influxql(
+                 conn,
+                 "SELECT mean(TIME), count(v) FROM m",
+                 database: "test_db"
+               )
+
+      assert mean_time_err =~ "Avg does not support inputs of type Timestamp(ns)."
     end
   end
 end

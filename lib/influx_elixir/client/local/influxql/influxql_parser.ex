@@ -580,8 +580,10 @@ defmodule InfluxElixir.Client.Local.InfluxQLParser do
       captures = Regex.named_captures(@count_distinct, text) ->
         {:ok,
          {:aggregate, "count",
-          {:distinct, InfluxQLText.unquote_ident(captures["arg"] <> captures["bare"])},
-          parse_alias(captures["alias"])}}
+          {:distinct,
+           (captures["arg"] <> captures["bare"])
+           |> InfluxQLText.unquote_ident()
+           |> InfluxQLNames.normalize_time()}, parse_alias(captures["alias"])}}
 
       captures = Regex.named_captures(@function, text) ->
         function_item(captures, text)
@@ -688,7 +690,7 @@ defmodule InfluxElixir.Client.Local.InfluxQLParser do
   # The time column is named `time` unless it is aliased, whatever its case.
   @spec column_item(binary(), binary()) :: InfluxQL.item()
   defp column_item(column, alias) do
-    default = if InfluxQLNames.time_name?(column), do: "time", else: column
+    default = InfluxQLNames.normalize_time(column)
     {:column, column, alias_or(alias, default)}
   end
 
@@ -735,7 +737,10 @@ defmodule InfluxElixir.Client.Local.InfluxQLParser do
   defp signed_or_column(fun, arg, alias, text) do
     if String.starts_with?(arg, ["+", "-"]),
       do: unsupported_item(text, "a signed argument that is no number"),
-      else: {:ok, {:aggregate, fun, InfluxQLText.unquote_ident(arg), alias}}
+      else:
+        {:ok,
+         {:aggregate, fun, arg |> InfluxQLText.unquote_ident() |> InfluxQLNames.normalize_time(),
+          alias}}
   end
 
   # What follows `FROM` does not read as clauses. A `fill()` after `ORDER BY`,
