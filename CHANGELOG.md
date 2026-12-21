@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.85] - 2026-12-21
+
 ### Fixed
 - **`Client.Local.InfluxQLExpr.tokenize/2` matched `::float` and `::integer` case-sensitively (`SELECT v::FLOAT, v::INTEGER + 1 FROM m`), and `Client.Local.InfluxQLParser` (`@count_distinct` and `signed_or_column/4`) and `Client.Local.InfluxQLExpr` (`multi/2` and `classify_call/1`) kept uppercase or mixed-case `TIME` / `Time` aggregate arguments instead of normalizing them to `"time"` (`SELECT count(TIME), count(distinct(TIME)), max(TIME), count(v) FROM m`, `SELECT mean(TIME), count(v) FROM m`).**
   `InfluxQLExpr.tokenize/2` now matches `(?:::(?i:(float|integer)))?` and downcases the cast type before `name_token/2`, and `InfluxQLNames.normalize_time/1` normalizes `time` in any case across `InfluxQLParser` (`@count_distinct`, `column_item/2`, `signed_or_column/4`) and `InfluxQLExpr` (`multi/2`, `classify_call/1`).
