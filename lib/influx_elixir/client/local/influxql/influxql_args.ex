@@ -71,14 +71,18 @@ defmodule InfluxElixir.Client.Local.InfluxQLArgs do
   @spec item?(binary()) :: boolean()
   def item?(text) do
     case expression(text, InfluxQLLex.skip_blanks(text, 0), :select) do
-      {:ok, stop} -> aliased?(binary_part(text, stop, byte_size(text) - stop))
+      {:ok, stop} -> aliased?(text, stop)
       _unread -> false
     end
   end
 
-  defp aliased?(rest) do
+  defp aliased?(text, stop) do
+    rest = binary_part(text, stop, byte_size(text) - stop)
+
     InfluxQLLex.trim_both_blanks(rest) == "" or
-      Regex.match?(~r/\A[ \t]+AS[ \t]+(?:[A-Za-z_]\w*|"_*")[ \t]*\z/i, rest)
+      (((stop > 0 and :binary.at(text, stop - 1) in [?), ?", ?']) or
+          Regex.match?(~r/\A[ \t\r\n]/, rest)) and
+         Regex.match?(~r/\A[ \t\r\n]*AS[ \t\n][ \t\r\n]*(?:[A-Za-z_]\w*|"_*")[ \t\r\n]*\z/i, rest))
   end
 
   @doc """

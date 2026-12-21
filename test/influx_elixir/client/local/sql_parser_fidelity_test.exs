@@ -2320,6 +2320,42 @@ defmodule InfluxElixir.Client.Local.SQLParserFidelityTest do
                  "SELECT COUNT(DISTINCT time) AS c1, COUNT(DISTINCT(time)) AS c2 FROM sub_ns",
                  database: "test_db"
                )
+
+      assert {:ok, [%{"a" => 20, "b" => 20}, %{"a" => 10, "b" => 10}]} =
+               Local.query_influxql(
+                 conn,
+                 ~S[SELECT (v)AS a, "v"AS b FROM m],
+                 database: "test_db"
+               )
+
+      assert {:ok, [%{"c" => 2, "d" => 2}]} =
+               Local.query_influxql(
+                 conn,
+                 "SELECT count(v)AS c, count(distinct(v))AS d FROM m",
+                 database: "test_db"
+               )
+
+      assert {:error,
+              %{
+                status: 400,
+                body:
+                  "rewriting statement\ncaused by\ngather information about select statement\n" <>
+                    "caused by\nError during planning: field must contain at least one variable"
+              }} =
+               Local.query_influxql(
+                 conn,
+                 "SELECT 'a'AS x FROM m",
+                 database: "test_db"
+               )
+
+      assert {:error, %{status: 400, body: glued_alias_dot_err}} =
+               Local.query_influxql(
+                 conn,
+                 "SELECT (v)AS m. FROM m",
+                 database: "test_db"
+               )
+
+      assert glued_alias_dot_err =~ "invalid InfluxQL statement at pos 0. Parsing Error: Nom"
     end
   end
 end

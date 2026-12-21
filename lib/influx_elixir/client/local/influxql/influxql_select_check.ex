@@ -184,7 +184,9 @@ defmodule InfluxElixir.Client.Local.InfluxQLSelectCheck do
          false <-
            masked
            |> binary_part(0, at)
-           |> String.match?(~q/(?:\A|\s)AS\s+(?:[A-Za-z_]\w*|"_*")\s*\z/i) do
+           |> String.match?(
+             ~q/(?:\A|\s|(?<=#{InfluxQLText.item_end_class()}))AS\s+(?:[A-Za-z_]\w*|"_*")\s*\z/i
+           ) do
       {:binary.at(text, at), operand_at}
     else
       _no_operator -> nil
@@ -512,7 +514,7 @@ defmodule InfluxElixir.Client.Local.InfluxQLSelectCheck do
         # Only a name that stands where an item or an operand starts can be one: after an operand
         # (`(n)f.`) the item is left over from the name, after an operator or in a call other
         # errors come first (see `operator_hit/3` and `InfluxQLArgs`).
-        before =~ ~q/(?:\A|\s)AS\z/i -> :alias
+        before =~ ~q/(?:\A|\s|(?<=#{InfluxQLText.item_end_class()}))AS\z/i -> :alias
         inside_call?(before) or before =~ ~q/(?:[\w)"']|[+\-*\/%&|^])\z/ -> nil
         # Only at the start of the item, behind signs and parentheses that open nothing else.
         before =~ ~q/\A[\s+\-(]*\z/ -> :field

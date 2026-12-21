@@ -111,7 +111,7 @@ defmodule InfluxElixir.Client.Local.InfluxQLShowParser do
   @spec keyword_cr(ctx()) :: :ok | {:error, binary()}
   defp keyword_cr(ctx) do
     reserved =
-      ~q/(?<![\w])([A-Za-z_]\w*)\r/
+      ~q/(?<![\w$.])([A-Za-z_]\w*)\r/
       |> Regex.scan(ctx.masked, capture: :all_but_first)
       |> Enum.any?(fn [word] -> InfluxQLText.reserved?(word) end)
 

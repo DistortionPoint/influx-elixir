@@ -58,11 +58,12 @@ defmodule InfluxElixir.Client.Local.InfluxQLParser do
             "is"
           )
 
+  @as_alias "(?:\\s+|(?<=" <> InfluxQLText.item_end_class() <> "))AS\\s+"
   @quoted_ident ~S{"(?:[^"\\]|\\.)+"}
-  @function ~q/^(?<fn>[A-Za-z_]\w*)\s*\(\s*(?<arg>\*|#{@quoted_ident}|'(?:[^'\\]|\\.)*'|[+-]?[\w.]+)\s*\)(?:\s+AS\s+(?<alias>#{@quoted_ident}|\w+))?$/is
-  @literal ~q/^(?:'(?:[^'\\]|\\.)*'|[+-]?(?:\d+\.\d+|\.\d+|\d+)|(?:\d+(?:ns|ms|u|µ|s|m|h|d|w))+|true|false)(?:\s+AS\s+(?:#{@quoted_ident}|\w+))?$/isu
-  @count_distinct ~q/^count\s*\(\s*distinct(?:\s*\(\s*(?<arg>#{@quoted_ident}|[A-Za-z_][\w.]*)\s*\)|\s+(?<bare>#{@quoted_ident}|[A-Za-z_][\w.]*))\s*\)(?:\s+AS\s+(?<alias>#{@quoted_ident}|\w+))?$/is
-  @column ~q/^(?<col>#{@quoted_ident}|[\w.]+)(?:\s+AS\s+(?<alias>#{@quoted_ident}|\w+))?$/is
+  @function ~q/^(?<fn>[A-Za-z_]\w*)\s*\(\s*(?<arg>\*|#{@quoted_ident}|'(?:[^'\\]|\\.)*'|[+-]?[\w.]+)\s*\)(?:\s*AS\s+(?<alias>#{@quoted_ident}|\w+))?$/is
+  @literal ~q/^(?:'(?:[^'\\]|\\.)*'|[+-]?(?:\d+\.\d+|\.\d+|\d+)|(?:\d+(?:ns|ms|u|µ|s|m|h|d|w))+|true|false)(?:#{@as_alias}(?:#{@quoted_ident}|\w+))?$/isu
+  @count_distinct ~q/^count\s*\(\s*distinct(?:\s*\(\s*(?<arg>#{@quoted_ident}|[A-Za-z_][\w.]*)\s*\)|\s+(?<bare>#{@quoted_ident}|[A-Za-z_][\w.]*))\s*\)(?:\s*AS\s+(?<alias>#{@quoted_ident}|\w+))?$/is
+  @column ~q/^(?<col>#{@quoted_ident}|[\w.]+)(?:#{@as_alias}(?<alias>#{@quoted_ident}|\w+))?$/is
 
   @doc """
   Parses an InfluxQL `SELECT`. Returns `{:error, message}` for syntax the
@@ -597,7 +598,7 @@ defmodule InfluxElixir.Client.Local.InfluxQLParser do
   @spec expression_item(binary()) :: {:ok, InfluxQL.item()} | {:error, binary()}
   defp expression_item(text) do
     case Regex.named_captures(
-           ~q/^(?<body>.+?)(?:\s+AS\s+(?<alias>#{@quoted_ident}|\w+))?$/is,
+           ~q/^(?<body>.+?)(?:#{@as_alias}(?<alias>#{@quoted_ident}|\w+))?$/is,
            text
          ) do
       %{"body" => body, "alias" => alias} -> expression(InfluxQLExpr.parse(body), alias, text)
@@ -631,7 +632,7 @@ defmodule InfluxElixir.Client.Local.InfluxQLParser do
   @spec unread_reason(binary()) :: binary()
   defp unread_reason(text) do
     cond do
-      text =~ ~q/\A\s*\*\s+AS\b/i ->
+      text =~ ~q/\A\s*\*\s*AS\b/i ->
         "an alias on *"
 
       text =~ ~q/\A\s*[+-]\s*(?:[+-]|true\b|false\b|')/i ->
