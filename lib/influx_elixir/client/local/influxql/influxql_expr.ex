@@ -679,8 +679,9 @@ defmodule InfluxElixir.Client.Local.InfluxQLExpr do
     end
   end
 
-  defp names({:ref, name}), do: [name]
-  defp names({kind, name, _detail}) when kind in [:cast, :fn], do: [name]
+  defp names({:ref, name}), do: [InfluxQLNames.normalize_time(name)]
+  defp names({:cast, name, _detail}), do: [InfluxQLNames.normalize_time(name)]
+  defp names({:fn, name, _detail}), do: [name]
   defp names({:agg, fun, _arg}), do: [function_name(fun)]
   defp names({:transform, name, _inner, _parameter}), do: [name]
   defp names({:neg, operand}), do: names(operand)

@@ -6,6 +6,7 @@ defmodule InfluxElixir.Client.Local.InfluxQLSql do
 
   alias InfluxElixir.Client.Local.{
     InfluxQLError,
+    InfluxQLNames,
     InfluxQLRegex,
     InfluxQLText,
     SQLIdentifiers,
@@ -128,6 +129,8 @@ defmodule InfluxElixir.Client.Local.InfluxQLSql do
   @spec ident_sql(binary()) :: binary()
   @doc false
   def ident_sql(name) do
+    name = InfluxQLNames.normalize_time(name)
+
     if Regex.match?(~r/^[A-Za-z_]\w*\z/, name) and not SQLIdentifiers.keyword?(name),
       do: name,
       else: SQLLiteral.quote_identifier(name)

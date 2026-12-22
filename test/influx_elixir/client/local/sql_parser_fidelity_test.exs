@@ -2379,6 +2379,46 @@ defmodule InfluxElixir.Client.Local.SQLParserFidelityTest do
                )
 
       assert mean_time_err =~ "Avg does not support inputs of type Timestamp(ns)."
+
+      assert {:error, %{status: 400, body: expr_mean_time_err}} =
+               Local.query_influxql(
+                 conn,
+                 "SELECT mean(TIME) + 1, count(v) FROM m",
+                 database: "test_db"
+               )
+
+      assert expr_mean_time_err =~ "Avg does not support inputs of type Timestamp(ns)."
+
+      assert {:ok,
+              [
+                %{"time" => t1, "time_1" => t1, "v" => 20},
+                %{"time" => t2, "time_1" => t2, "v" => 10}
+              ]} =
+               Local.query_influxql(
+                 conn,
+                 "SELECT (TIME), v FROM m",
+                 database: "test_db"
+               )
+
+      assert {:error, %{status: 400, body: time_paren_err}} =
+               Local.query_influxql(
+                 conn,
+                 "SELECT v FROM m WHERE (TIME) > 0",
+                 database: "test_db"
+               )
+
+      assert time_paren_err =~
+               "Cannot infer common argument type for comparison operation Timestamp(ns) > Int64"
+
+      assert {:error, %{status: 400, body: time_arith_err}} =
+               Local.query_influxql(
+                 conn,
+                 "SELECT v FROM m WHERE TIME * 2 > 1",
+                 database: "test_db"
+               )
+
+      assert time_arith_err =~
+               "Cannot coerce arithmetic expression Timestamp(ns) * Int64 to valid types"
     end
   end
 end

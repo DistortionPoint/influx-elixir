@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **`Client.Local.InfluxQLSql.ident_sql/1` emitted uppercase or mixed-case `TIME` / `Time` identifiers without normalizing them to `"time"` (`SELECT v FROM m WHERE (TIME) > 0`, `SELECT v FROM m WHERE TIME * 2 > 1`), `Client.Local.InfluxQLExpr.names/1` kept uppercase or mixed-case `TIME` / `Time` column names in parenthesized expressions (`SELECT (TIME), v FROM m`), and `Client.Local.InfluxQLPlan.time_error/1` did not inspect aggregates of `time` inside `:expr` items (`SELECT (mean(time)), count(v) FROM m`, `SELECT mean(TIME) + 1, count(v) FROM m`).**
+  `InfluxQLSql.ident_sql/1` and `InfluxQLExpr.names/1` (`:ref` and `:cast`) now normalize `time` identifiers via `InfluxQLNames.normalize_time/1`, and `InfluxQLPlan.time_error/1` inspects `InfluxQLExpr.aggregates(ast)` on `:expr` select items.
+
 ## [0.1.85] - 2026-12-21
 
 ### Fixed

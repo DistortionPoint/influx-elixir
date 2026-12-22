@@ -329,6 +329,12 @@ defmodule InfluxElixir.Client.Local.InfluxQLPlan do
   defp time_error({:aggregate, "integral:" <> _rest, "time", _alias}),
     do: {:error, "unsupported InfluxQL (integral() of time beside a field)"}
 
+  defp time_error({:expr, ast, alias}) do
+    Enum.find_value(InfluxQLExpr.aggregates(ast), fn {fun, arg} ->
+      time_error({:aggregate, fun, arg, alias})
+    end)
+  end
+
   defp time_error(_item), do: nil
 
   defp field_aggregate?({:aggregate, _fun, :star, _alias}, _types, _tags), do: true
