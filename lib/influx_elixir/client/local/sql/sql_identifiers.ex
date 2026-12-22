@@ -49,7 +49,7 @@ defmodule InfluxElixir.Client.Local.SQLIdentifiers do
 
   defp scan(<<?', rest::binary>>, acc) do
     {literal, rest} = quoted_or_rest(rest, ?')
-    scan(rest, [[?', literal, ?'] | acc])
+    scan(rest, [after_quote_space(rest), [?', literal, ?'] | acc])
   end
 
   defp scan(<<?", rest::binary>>, acc) do
@@ -72,7 +72,7 @@ defmodule InfluxElixir.Client.Local.SQLIdentifiers do
       {word, rest} = take_span(sql, true)
       down = String.downcase(word, :ascii)
       folded = if String.contains?(down, "$"), do: [?", down, ?"], else: down
-      scan(rest, [before_quote_space(rest), folded | acc])
+      scan(rest, [before_quote_space(rest, down in @keywords), folded | acc])
     else
       scan(rest, [<<c::utf8>> | acc])
     end
@@ -121,13 +121,15 @@ defmodule InfluxElixir.Client.Local.SQLIdentifiers do
   defp separator(c, dropped?),
     do: if(dropped? or word_char?(c) or c == ?\", do: " ", else: "")
 
-  @spec before_quote_space(binary()) :: binary()
-  defp before_quote_space(<<?", _rest::binary>>), do: " "
-  defp before_quote_space(_rest), do: ""
+  @spec before_quote_space(binary(), boolean()) :: binary()
+  defp before_quote_space(rest, keyword? \\ false)
+  defp before_quote_space(<<?", _rest::binary>>, _keyword?), do: " "
+  defp before_quote_space(<<?', _rest::binary>>, true), do: " "
+  defp before_quote_space(_rest, _keyword?), do: ""
 
   @spec after_quote_space(binary()) :: binary()
   defp after_quote_space(<<c::utf8, _rest::binary>>),
-    do: if(word_char?(c) or c == ?$, do: " ", else: "")
+    do: if(word_char?(c) or c in [?$, ?"], do: " ", else: "")
 
   defp after_quote_space(_rest), do: ""
 

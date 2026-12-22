@@ -2419,6 +2419,58 @@ defmodule InfluxElixir.Client.Local.SQLParserFidelityTest do
 
       assert time_arith_err =~
                "Cannot coerce arithmetic expression Timestamp(ns) * Int64 to valid types"
+
+      assert {:ok,
+              [
+                %{"host" => "a", "count" => 1},
+                %{"host" => "b", "count" => 1}
+              ]} =
+               Local.query_influxql(
+                 conn,
+                 "SELECT count(v) FROM m WHERE(v > 0) GROUP BY host",
+                 database: "test_db"
+               )
+
+      assert {:error, %{status: 400, body: where_paren_cond_err}} =
+               Local.query_influxql(
+                 conn,
+                 "SELECT v FROM m WHERE(time > now-() - 1d) ORDER BY host",
+                 database: "test_db"
+               )
+
+      assert where_paren_cond_err =~ ~S[Parsing Failure: Nom("() - 1d) ORDER BY host", Char)]
+
+      assert {:error, %{status: 400, body: dup_time_err}} =
+               Local.query_influxql(
+                 conn,
+                 "SELECT TIME AS host_1, v AS host FROM m GROUP BY host",
+                 database: "test_db"
+               )
+
+      assert dup_time_err =~ ~S[the expression "m.time AS host_1" at position 0]
+
+      assert {:ok,
+              [
+                %{"x" => "a", "y" => "b", "z" => 10},
+                %{"x" => "a", "y" => "b", "z" => 20},
+                %{"x" => "a", "y" => "b"}
+              ]} =
+               Local.query_sql(
+                 conn,
+                 ~S[SELECT'a'AS"x", 'b'"y", "v"AS"z"FROM"m"WHERE"host"LIKE'%'ESCAPE'\' ORDER BY z ASC],
+                 database: "test_db"
+               )
+
+      assert {:ok,
+              [
+                %{"b" => ~U[1970-01-01 00:00:00.000000Z], "c" => 1},
+                %{"b" => ~U[2024-01-01 00:00:00.000000Z], "c" => 2}
+              ]} =
+               Local.query_sql(
+                 conn,
+                 "SELECT DATE_BIN(INTERVAL'1 hour', time) AS b, COUNT(*) AS c FROM m GROUP BY DATE_BIN(INTERVAL'1 hour', time) ORDER BY b ASC",
+                 database: "test_db"
+               )
     end
   end
 end

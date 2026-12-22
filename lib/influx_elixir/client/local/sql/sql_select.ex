@@ -549,7 +549,7 @@ defmodule InfluxElixir.Client.Local.SQLSelect do
   @doc "Extracts the interval literal from `DATE_BIN(INTERVAL '<interval>', time)`, or `nil`."
   @spec date_bin_time_interval(binary()) :: binary() | nil
   def date_bin_time_interval(text) do
-    case Regex.run(~r/(?i)^\s*DATE_BIN\s*\(\s*INTERVAL\s+'([^']+)'\s*,\s*time\s*\)\s*$/u, text) do
+    case Regex.run(~r/(?i)^\s*DATE_BIN\s*\(\s*INTERVAL\s*'([^']+)'\s*,\s*time\s*\)\s*$/u, text) do
       [_full, interval] -> interval
       nil -> nil
     end

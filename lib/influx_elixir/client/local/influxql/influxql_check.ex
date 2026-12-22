@@ -329,7 +329,12 @@ defmodule InfluxElixir.Client.Local.InfluxQLCheck do
   @spec condition_error(binary(), non_neg_integer(), binary(), binary()) :: positioned() | nil
   @doc false
   def condition_error(whole, at, masked_rest, rest) do
-    with [{0, length}] <- Regex.run(~q/\A\s*WHERE\s+/i, masked_rest, return: :index),
+    with [{0, length}] <-
+           Regex.run(
+             ~q/\A\s*WHERE(?:\s+|(?=#{InfluxQLText.operand_open_class()}))/i,
+             masked_rest,
+             return: :index
+           ),
          where = condition_text(rest, masked_rest, length),
          true <- where != "",
          {_key, {:error, _reason}} = error <-

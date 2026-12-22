@@ -100,7 +100,7 @@ defmodule InfluxElixir.Client.Local.InfluxQLGroup do
       # over (see `InfluxQLCheck.cut_where/2`).
       before =~ InfluxQLText.fill_call() -> false
       before =~ InfluxQLText.open_operand() -> false
-      true -> before =~ ~q/^\s*WHERE\s+\S/i
+      true -> before =~ ~q/^\s*WHERE(?:\s+\S|(?=#{InfluxQLText.operand_open_class()}))/i
     end
   end
 

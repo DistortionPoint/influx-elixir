@@ -516,7 +516,10 @@ defmodule InfluxElixir.Client.Local.InfluxQLParser do
   # that stands behind them is the one the engine meets.
   @spec verified_condition?(binary()) :: boolean()
   defp verified_condition?(masked) do
-    case Regex.run(~q/(?<![\w$.])WHERE\s+(.*?)\s*(?:#{@after_condition}|\z)/is, masked) do
+    case Regex.run(
+           ~q/(?<![\w$.])WHERE(?:\s+|(?=#{InfluxQLText.operand_open_class()}))(.*?)\s*(?:#{@after_condition}|\z)/is,
+           masked
+         ) do
       [_all, where] ->
         Regex.match?(~q/\A#{@comparison}(?:\s+(?:AND|OR)\s+#{@comparison})*\z/i, where)
 
@@ -690,8 +693,8 @@ defmodule InfluxElixir.Client.Local.InfluxQLParser do
   # The time column is named `time` unless it is aliased, whatever its case.
   @spec column_item(binary(), binary()) :: InfluxQL.item()
   defp column_item(column, alias) do
-    default = InfluxQLNames.normalize_time(column)
-    {:column, column, alias_or(alias, default)}
+    column = InfluxQLNames.normalize_time(column)
+    {:column, column, alias_or(alias, column)}
   end
 
   @spec function_item(map(), binary()) :: {:ok, InfluxQL.item()} | {:error, binary()}

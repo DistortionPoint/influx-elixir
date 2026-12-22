@@ -232,6 +232,10 @@ defmodule InfluxElixir.Client.Local.InfluxQLText do
   @spec operand_open_chars() :: binary()
   def operand_open_chars, do: @operand_open_chars
 
+  @doc "The characters a condition may start with directly after `WHERE`, as a bracket class."
+  @spec operand_open_class() :: binary()
+  def operand_open_class, do: @operand_open_class
+
   @doc "The characters a select item may end with directly against `FROM`, as a bracket class."
   @spec item_end_class() :: binary()
   def item_end_class, do: @item_end_class
