@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.86] - 2026-12-22
+
 ### Fixed
 - **`Client.Local.SQLIdentifiers.normalize/1` fused single-quoted string literals (`'...'`) with adjacent keywords, words, `$name` placeholders, or double-quoted identifiers when written without whitespace (`SELECT'a'AS"x", 'b'"y", "v"AS"z"FROM"m"WHERE"host"LIKE'%'ESCAPE'\'`), `Client.Local.SQLSelect.date_bin_time_interval/1` and `Client.Local.SQLClauses.date_bin_interval/1` required whitespace between `INTERVAL` and `'...'` (`DATE_BIN(INTERVAL'1 hour', time)`), `Client.Local.InfluxQLGroup.plain_before?/1`, `Client.Local.InfluxQLCheck.condition_error/4`, and `Client.Local.InfluxQLParser.verified_condition?/1` required whitespace after `WHERE` even when followed by `(`, `+`, or `-` (`SELECT count(v) FROM m WHERE(v > 0) GROUP BY host`, `SELECT v FROM m WHERE(time > now-() - 1d) ORDER BY host`), and `Client.Local.InfluxQLParser.column_item/2` left the source column un-normalized on uppercase or mixed-case `TIME` / `Time` select items (`SELECT TIME AS host_1, v AS host FROM m GROUP BY host`).**
   `SQLIdentifiers` now applies `before_quote_space/1` and `after_quote_space/1` to both `"` and `'` tokens, `SQLSelect.date_bin_time_interval/1` and `SQLClauses.date_bin_interval/1` match `INTERVAL\s*'`, `InfluxQLText.operand_open_class/0` is exposed so `InfluxQLGroup.plain_before?/1`, `InfluxQLCheck.condition_error/4`, and `InfluxQLParser.verified_condition?/1` accept `WHERE` followed by `(?=#{InfluxQLText.operand_open_class()})`, and `InfluxQLParser.column_item/2` normalizes `column` via `InfluxQLNames.normalize_time/1`.
