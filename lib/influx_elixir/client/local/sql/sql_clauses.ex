@@ -162,11 +162,12 @@ defmodule InfluxElixir.Client.Local.SQLClauses do
         {:ok, expr}
 
       :not_positional ->
-        unquoted = SQLLiteral.unquoted(term)
+        unwrapped = unparenthesize(term)
+        unquoted = SQLLiteral.unquoted(unwrapped)
 
-        case SQLLiteral.column_token?(term) &&
+        case SQLLiteral.column_token?(unwrapped) &&
                Enum.find(items, fn {expr, name} ->
-                 name == unquoted and expr != term and
+                 name == unquoted and expr != unwrapped and
                    not MapSet.member?(qualified, unquoted)
                end) do
           {expr, _name} -> {:ok, expr}
@@ -193,7 +194,7 @@ defmodule InfluxElixir.Client.Local.SQLClauses do
         {:ok, identifier_text(name) <> direction}
 
       :not_positional ->
-        {:ok, aggregate_term(target, items, direction) || term}
+        {:ok, aggregate_term(unparenthesize(target), items, direction) || term}
 
       {:error, _reason} = error ->
         error
@@ -529,8 +530,10 @@ defmodule InfluxElixir.Client.Local.SQLClauses do
 
   @spec order_target(binary()) :: binary() | {:position, binary()} | {:expr, SQLExpr.t()}
   defp order_target(target) do
+    unwrapped = unparenthesize(target)
+
     cond do
-      SQLLiteral.column_token?(target) -> SQLLiteral.unquoted(target)
+      SQLLiteral.column_token?(unwrapped) -> SQLLiteral.unquoted(unwrapped)
       Regex.match?(~r/\A[0-9]+\z/, target) -> {:position, target}
       true -> order_expression(target)
     end

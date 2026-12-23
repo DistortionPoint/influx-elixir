@@ -25,10 +25,11 @@ defmodule InfluxElixir.Client.Local.SQLShow do
   alias InfluxElixir.Client.Local.{SQLError, SQLLiteral, SQLTable}
 
   @reference SQLTable.reference_pattern()
+  @sep ~S/(?:\s+|\s*(?="))/
 
-  @show ~r/\A\s*SHOW\s+(?:(TABLES)|COLUMNS\s+(?:FROM|IN)\s+(#{@reference}))\s*\z/iu
+  @show ~r/\A\s*SHOW\s+(?:(TABLES)|COLUMNS\s+(?:FROM|IN)#{@sep}(#{@reference}))\s*\z/iu
 
-  @describe ~r/\A\s*DESC(?:RIBE)?\s+((?:EXTENDED|FORMATTED)\s+)?(#{@reference})\s*\z/iu
+  @describe ~r/\A\s*DESC(?:RIBE)?#{@sep}((?:EXTENDED|FORMATTED)#{@sep})?(#{@reference})\s*\z/iu
   @modifiers ~w(extended formatted)
 
   @doc """

@@ -2529,6 +2529,39 @@ defmodule InfluxElixir.Client.Local.SQLParserFidelityTest do
                  "SELECT count(v) FROM into.m WHERE v > 0 GROUP BY host",
                  database: "test_db"
                )
+
+      assert {:error, %{status: 500, body: "Schema error: No field named group."}} =
+               Local.query_sql(conn, "SELECT group", database: "test_db")
+
+      assert {:error, %{status: 500, body: "Schema error: No field named limit."}} =
+               Local.query_sql(conn, "SELECT 1 + limit", database: "test_db")
+
+      assert {:error,
+              %{
+                status: 400,
+                body: "Error during planning: SELECT * with no tables specified is not valid"
+              }} =
+               Local.query_sql(conn, "SELECT * WHERE(false)", database: "test_db")
+
+      assert {:ok, []} =
+               Local.query_sql(conn, "SELECT 1 WHERE(false)", database: "test_db")
+
+      assert {:ok,
+              [
+                %{"a" => "a", "c" => 1},
+                %{"a" => "b", "c" => 1}
+              ]} =
+               Local.query_sql(
+                 conn,
+                 "SELECT(host)AS a,count(v)AS c FROM(m)WHERE(v > 0)AND(host != 'z')GROUP BY(host)HAVING(count(v) > 0)ORDER BY(a)",
+                 database: "test_db"
+               )
+
+      assert {:ok, [_first | _rest]} =
+               Local.query_sql(conn, ~S[SHOW COLUMNS FROM"m"], database: "test_db")
+
+      assert {:ok, [_first | _rest]} =
+               Local.query_sql(conn, ~S[DESCRIBE"m"], database: "test_db")
     end
   end
 end

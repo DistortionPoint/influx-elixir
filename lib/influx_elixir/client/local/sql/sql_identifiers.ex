@@ -34,6 +34,7 @@ defmodule InfluxElixir.Client.Local.SQLIdentifiers do
                full natural outer using window qualify fetch all case when then else end
                escape over filter within rollup cube grouping values into similar exists
                unsigned precision varying without zone array)
+  @paren_keywords ~w(select where by having and or not when then else case)
 
   # The one definition of a number token: a hexadecimal value (`0x` in lower case, digits
   # optional) or decimal digits with an optional fraction and exponent (`1e` is `1` and the
@@ -67,12 +68,15 @@ defmodule InfluxElixir.Client.Local.SQLIdentifiers do
   end
 
   @spec scan_token(binary(), iodata()) :: iodata()
+  defp scan_token(<<?), rest::binary>>, acc),
+    do: scan(rest, [after_paren_space(rest), ")" | acc])
+
   defp scan_token(<<c::utf8, rest::binary>> = sql, acc) do
     if word_start?(c) do
       {word, rest} = take_span(sql, true)
       down = String.downcase(word, :ascii)
       folded = if String.contains?(down, "$"), do: [?", down, ?"], else: down
-      scan(rest, [before_quote_space(rest, down in @keywords), folded | acc])
+      scan(rest, [before_quote_space(rest, down), folded | acc])
     else
       scan(rest, [<<c::utf8>> | acc])
     end
@@ -121,17 +125,24 @@ defmodule InfluxElixir.Client.Local.SQLIdentifiers do
   defp separator(c, dropped?),
     do: if(dropped? or word_char?(c) or c == ?\", do: " ", else: "")
 
-  @spec before_quote_space(binary(), boolean()) :: binary()
-  defp before_quote_space(rest, keyword? \\ false)
-  defp before_quote_space(<<?", _rest::binary>>, _keyword?), do: " "
-  defp before_quote_space(<<?', _rest::binary>>, true), do: " "
-  defp before_quote_space(_rest, _keyword?), do: ""
+  @spec before_quote_space(binary(), binary() | nil) :: binary()
+  defp before_quote_space(rest, word \\ nil)
+  defp before_quote_space(<<?", _rest::binary>>, _word), do: " "
+  defp before_quote_space(<<?', _rest::binary>>, word) when word in @keywords, do: " "
+  defp before_quote_space(<<?(, _rest::binary>>, word) when word in @paren_keywords, do: " "
+  defp before_quote_space(_rest, _word), do: ""
 
   @spec after_quote_space(binary()) :: binary()
   defp after_quote_space(<<c::utf8, _rest::binary>>),
     do: if(word_char?(c) or c in [?$, ?"], do: " ", else: "")
 
   defp after_quote_space(_rest), do: ""
+
+  @spec after_paren_space(binary()) :: binary()
+  defp after_paren_space(<<c::utf8, _rest::binary>>),
+    do: if(word_char?(c) or c in [?$, ?", ?'], do: " ", else: "")
+
+  defp after_paren_space(_rest), do: ""
 
   @spec quoted_or_rest(binary(), char()) :: {binary(), binary()}
   defp quoted_or_rest(text, mark) do

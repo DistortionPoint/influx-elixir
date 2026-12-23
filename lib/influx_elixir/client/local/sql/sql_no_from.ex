@@ -7,9 +7,12 @@ defmodule InfluxElixir.Client.Local.SQLNoFrom do
   # of a column is "No field named n.". The statement is read as one over
   # that row: the table is added to the text, where the first clause stands.
 
-  alias InfluxElixir.Client.Local.{SQLIdentifiers, SQLInformation, SQLMask}
+  alias InfluxElixir.Client.Local.{SQLIdentifiers, SQLInformation, SQLLimit, SQLMask}
 
   @clauses ~w(WHERE GROUP HAVING ORDER LIMIT OFFSET UNION EXCEPT INTERSECT)
+  @operand_words ~w(SELECT DISTINCT ALL AS AND OR NOT XOR IS IN LIKE ILIKE BETWEEN CASE WHEN THEN ELSE)
+  @limit_clause Regex.compile!("\\A" <> SQLLimit.start_source(), "iu")
+  @having_clause Regex.compile!("\\A" <> SQLLimit.having_start_source(), "iu")
 
   @doc """
   The statement with a `FROM` of the one-row table when it has none, as it
@@ -19,7 +22,7 @@ defmodule InfluxElixir.Client.Local.SQLNoFrom do
   def add_table(sql) do
     masked = SQLMask.hidden_from(sql)
 
-    if Regex.match?(~r/\A\s*SELECT\b/iu, masked) do
+    if Regex.match?(~r/\A\s*SELECT(?![\w$])/iu, masked) do
       case scan(masked, 0, 0, nil, nil) do
         :from -> sql
         {:clause, at} -> insert(sql, at)
@@ -80,12 +83,43 @@ defmodule InfluxElixir.Client.Local.SQLNoFrom do
 
     cond do
       word == "FROM" -> {:done, :from}
-      is_nil(clause) and word in @clauses -> {:continue, {:clause, start}}
+      is_nil(clause) and clause_at?(masked, start, word) -> {:continue, {:clause, start}}
       true -> {:continue, clause}
     end
   end
 
   defp word_end(_masked, _start, _at, _depth, clause), do: {:continue, clause}
+
+  @spec clause_at?(binary(), non_neg_integer(), binary()) :: boolean()
+  defp clause_at?(masked, start, word) do
+    word in @clauses and preceded_by_item?(masked, start) and
+      clause_tail?(word, binary_part(masked, start, byte_size(masked) - start))
+  end
+
+  @spec clause_tail?(binary(), binary()) :: boolean()
+  defp clause_tail?("GROUP", tail), do: Regex.match?(~r/\AGROUP\s+BY(?![\w$])/iu, tail)
+  defp clause_tail?("ORDER", tail), do: Regex.match?(~r/\AORDER\s+BY(?![\w$])/iu, tail)
+  defp clause_tail?("HAVING", tail), do: Regex.match?(@having_clause, tail)
+
+  defp clause_tail?(word, tail) when word in ["LIMIT", "OFFSET"],
+    do: Regex.match?(@limit_clause, tail)
+
+  defp clause_tail?("WHERE", tail), do: Regex.match?(~r/\AWHERE(?:\s+\S|\s*\()/iu, tail)
+  defp clause_tail?(_set_op, _tail), do: true
+
+  @spec preceded_by_item?(binary(), non_neg_integer()) :: boolean()
+  defp preceded_by_item?(masked, start) do
+    before = String.trim_trailing(binary_part(masked, 0, start))
+
+    case Regex.run(~r/([\p{L}\p{N}_$.]+)\z/u, before) do
+      [_all, prev] ->
+        String.upcase(prev) not in @operand_words
+
+      nil ->
+        String.ends_with?(before, [")", "]", "'", "\""]) or
+          Regex.match?(~r/(?:(?<![\w$.])(?:SELECT|DISTINCT|ALL)|[,.])\s*\*\z/iu, before)
+    end
+  end
 
   @spec next_depth(byte(), non_neg_integer()) :: non_neg_integer()
   defp next_depth(?(, depth), do: depth + 1

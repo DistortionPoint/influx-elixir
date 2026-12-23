@@ -494,14 +494,24 @@ defmodule InfluxElixir.Client.Local.SQLRewrite do
     case rest do
       [{:symbol, "("} | inner] ->
         case bare_name(inner) do
-          {:ok, name, after_name} -> blank ++ unparenthesized(name ++ after_name)
-          :error -> tokens
+          {:ok, name, after_name} ->
+            lead = if blank == [], do: [{:space, " "}], else: blank
+            lead ++ unparenthesized(name ++ pad_after_name(after_name))
+
+          :error ->
+            tokens
         end
 
       _other ->
         tokens
     end
   end
+
+  @spec pad_after_name([token()]) :: [token()]
+  defp pad_after_name([{kind, _text} | _rest] = tokens) when kind in [:word, :quoted],
+    do: [{:space, " "} | tokens]
+
+  defp pad_after_name(tokens), do: tokens
 
   # A name and the `)` that closes it, past the blank and the parentheses before the name,
   # and what follows the `)`.
