@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.87] - 2026-12-23
+
 ### Fixed
 - **`Client.Local.SQLNoFrom.add_table/1` misclassified bare column references named `group`, `order`, `having`, `limit`, `offset`, or `where` in `SELECT` statements without `FROM` as clause starts and inserted `FROM "__dual__"` inside the select list (`SELECT group`, `SELECT 1 + limit`), `Client.Local.SQLRewrite.unparenthesized/1` fused `FROM` or trailing clause keywords with unwrapped parenthesized table names when written without whitespace (`FROM(m)WHERE(v > 0)`), `Client.Local.SQLIdentifiers.normalize/1` did not insert separator spaces between clause/logical keywords and `(` or between `)` and following words, placeholders, or quoted literals, `Client.Local.SQLClauses` (`group_term/3`, `order_term/2`, and `order_target/1`) did not unwrap parenthesized column or alias names in `GROUP BY` and `ORDER BY` (`SELECT(host)AS a,count(v)AS c FROM(m)WHERE(v > 0)AND(host != 'z')GROUP BY(host)HAVING(count(v) > 0)ORDER BY(a)`), and `Client.Local.SQLShow` required whitespace before double-quoted table names in `SHOW COLUMNS` and `DESCRIBE` (`SHOW COLUMNS FROM"m"`, `DESCRIBE"m"`).**
   `SQLNoFrom` now checks `preceded_by_item?/2` and `clause_tail?/2` (`GROUP\s+BY`, `ORDER\s+BY`, `SQLLimit.having_start_source/0`, `SQLLimit.start_source/0`, and `WHERE(?:\s+\S|\s*\()`), `SQLRewrite.unparenthesized/1` pads unwrapped table names when adjacent to `FROM` or a following token, `SQLIdentifiers` separates `@paren_keywords` before `(` and `)` before words, `$name`, `"..."`, or `'...'`, `SQLClauses` unwraps parenthesized column and alias names via `unparenthesize/1`, and `SQLShow` matches `(?:\s+|\s*(?="))` before table references.
