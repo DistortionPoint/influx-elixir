@@ -52,7 +52,7 @@ defmodule InfluxElixir.Client.Local.InfluxQLCheck do
   # A clause keyword inside what the clause regex took for the `WHERE` means
   # the clause after it is malformed: the condition ends there, and that
   # clause is what the engine reads next.
-  @clause_keyword ~q/(?<![\w$.])(?:GROUP|ORDER|LIMIT|OFFSET|SLIMIT|SOFFSET)\b|(?<![\w$.])tz(?=\s*\()/i
+  @clause_keyword ~q/(?<![\w$.])(?:GROUP|ORDER|LIMIT|OFFSET|SLIMIT|SOFFSET)(?![\w$.])|(?<![\w$.])tz(?=\s*\()/i
 
   # Where the text the double has not read starts: the clause keyword a clause swallowed
   # (`{from}`), or the `fill()` that follows a complete condition (`{:fill, from}`, see
@@ -123,7 +123,8 @@ defmodule InfluxElixir.Client.Local.InfluxQLCheck do
 
   # Whether what stands before `start` in the condition is a complete operand.
   @spec clause_position?(binary(), non_neg_integer()) :: boolean()
-  defp clause_position?(masked, start) do
+  @doc false
+  def clause_position?(masked, start) do
     before = binary_part(masked, 0, start)
     InfluxQLLex.trim_both_blanks(before) != "" and completes_operand?(masked, 0, start)
   end
@@ -147,7 +148,7 @@ defmodule InfluxElixir.Client.Local.InfluxQLCheck do
   def check_where_call(_whole, _at, _masked_rest, nil), do: nil
 
   def check_where_call(whole, at, masked_rest, where) do
-    [{from, length}] = Regex.run(~q/(?<![\w$.])WHERE\s*/i, masked_rest, return: :index)
+    [{from, length}] = Regex.run(~q/(?<![\w$.])WHERE(?![\w$.])\s*/i, masked_rest, return: :index)
     masked = binary_part(masked_rest, from + length, byte_size(where))
 
     # The clauses taken out of the text (blanked) are in the statement the parser reads.
@@ -364,7 +365,7 @@ defmodule InfluxElixir.Client.Local.InfluxQLCheck do
     condition = binary_part(masked_rest, start, byte_size(masked_rest) - start)
 
     stop =
-      ~q/(?<![\w$.])(?:GROUP(?![\w])|ORDER\s+BY|S?LIMIT|S?OFFSET|tz\s*\(|fill\s*\()/i
+      ~q/(?<![\w$.])(?:(?:GROUP|ORDER|S?LIMIT|S?OFFSET)(?![\w$.])|tz\s*\(|fill\s*\()/i
       |> Regex.scan(condition, return: :index)
       |> Enum.find_value(byte_size(condition), fn [{from, _size}] ->
         if clause_position?(condition, from), do: from
@@ -723,7 +724,7 @@ defmodule InfluxElixir.Client.Local.InfluxQLCheck do
   def check_where(_whole, _at, _masked_rest, nil), do: nil
 
   def check_where(whole, at, masked_rest, where) do
-    [{from, length}] = Regex.run(~q/(?<![\w$.])WHERE\s*/i, masked_rest, return: :index)
+    [{from, length}] = Regex.run(~q/(?<![\w$.])WHERE(?![\w$.])\s*/i, masked_rest, return: :index)
     start = from + length
     where = where <> cr_after_connective(masked_rest, start, where)
     masked = binary_part(masked_rest, start, byte_size(where))

@@ -11,7 +11,7 @@ defmodule InfluxElixir.Client.Local.SQLDdl do
   # Each family is the shapes that were verified; any other shape of the same statement is
   # refused by name (or left to the rest of the double when it is one it already words).
 
-  alias InfluxElixir.Client.Local.{SQLError, SQLTokenizer}
+  alias InfluxElixir.Client.Local.{SQLError, SQLStatement, SQLTokenizer}
 
   @drop_kinds "CONNECTOR, DATABASE, EXTENSION, FUNCTION, INDEX, POLICY, PROCEDURE, ROLE, SCHEMA, " <>
                 "SECRET, SEQUENCE, STAGE, TABLE, TRIGGER, TYPE, VIEW, MATERIALIZED VIEW or USER " <>
@@ -68,7 +68,7 @@ defmodule InfluxElixir.Client.Local.SQLDdl do
   """
   @spec error(binary()) :: SQLError.t() | nil
   def error(sql) do
-    case SQLTokenizer.tokenize(sql) do
+    case SQLTokenizer.tokenize(SQLStatement.without_leading_semicolons(sql)) do
       {:ok, tokens} -> classify(tokens)
       :bail -> nil
     end

@@ -34,6 +34,7 @@ defmodule InfluxElixir.Client.Local.SQLDml do
     SQLDmlName,
     SQLDmlOperand,
     SQLError,
+    SQLStatement,
     SQLSyntax,
     SQLTable,
     SQLTokenizer
@@ -65,7 +66,7 @@ defmodule InfluxElixir.Client.Local.SQLDml do
   def error(kind, statement, tables, columns_of, planner) do
     env = %{tables: tables, columns_of: columns_of, planner: planner}
 
-    case SQLTokenizer.tokenize(without_leading_semicolons(statement)) do
+    case SQLTokenizer.tokenize(SQLStatement.without_leading_semicolons(statement)) do
       {:ok, tokens} -> kind |> answer(split_end(tokens), env) |> or_syntax(statement)
       :bail -> not_modelled(kind, "a statement the tokenizer does not read")
     end
@@ -102,15 +103,6 @@ defmodule InfluxElixir.Client.Local.SQLDml do
   defp parsed({[{:word, _p, "INSERT", _l, _c} | rest], stop}), do: SQLDmlInsert.parse(rest, stop)
   defp parsed({[{:word, _p, "UPDATE", _l, _c} | rest], stop}), do: parse_update(rest, stop)
   defp parsed({[{:word, _p, "DELETE", _l, _c} | rest], stop}), do: SQLDmlDelete.parse(rest, stop)
-
-  # The empty statements before the statement are blanked, so that the line and column of
-  # what it says stay those of the text (the tokenizer ends a text at its first `;`).
-  @spec without_leading_semicolons(binary()) :: binary()
-  defp without_leading_semicolons(statement) do
-    [leading] = Regex.run(~r/\A[\s;]*/u, statement)
-    size = byte_size(leading)
-    String.replace(leading, ";", " ") <> binary_part(statement, size, byte_size(statement) - size)
-  end
 
   # The statement's tokens and the token that ends it (its `;`, or the end of the text).
   @spec split_end([token()]) :: {[token()], token()}

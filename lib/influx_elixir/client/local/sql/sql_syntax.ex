@@ -221,8 +221,14 @@ defmodule InfluxElixir.Client.Local.SQLSyntax do
   @spec check(binary(), boolean()) :: :ok | {:error, SQLError.t()}
   def check(sql, several? \\ false) do
     case early_verdict(sql) do
-      {:error, _error} = error -> error
-      nil -> check_tokens(SQLTokenizer.scan(sql), several?, sql)
+      {:error, _error} = error ->
+        error
+
+      nil ->
+        sql
+        |> SQLStatement.without_leading_semicolons()
+        |> SQLTokenizer.scan()
+        |> check_tokens(several?, sql)
     end
   end
 
@@ -246,7 +252,7 @@ defmodule InfluxElixir.Client.Local.SQLSyntax do
   @spec nesting_verdict(binary()) :: SQLError.t() | nil
   def nesting_verdict(sql) do
     result =
-      case SQLTokenizer.scan(sql) do
+      case SQLTokenizer.scan(SQLStatement.without_leading_semicolons(sql)) do
         {:ok, tokens} -> dml_verdict(tokens)
         _unread -> text_verdict(sql)
       end

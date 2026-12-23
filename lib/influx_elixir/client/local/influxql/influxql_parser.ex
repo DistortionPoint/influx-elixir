@@ -41,7 +41,7 @@ defmodule InfluxElixir.Client.Local.InfluxQLParser do
   @spec unsupported() :: [{Regex.t(), binary()}]
   defp unsupported do
     [
-      {~q/(?<![\w$.])INTO\b/i, "INTO"},
+      {~q/(?<![\w$.])INTO(?![\w$.])/i, "INTO"},
       {~q/(?<![\w$.])FROM\s*\(/i, "subqueries"},
       {~q/(?<![A-Za-z_\d$])\d+(?:\.\d+)?FROM(?![\w])/i, "a number directly against FROM"},
       {~q/(?<![A-Za-z_\d$])\d+(?:\.\d+)?AS(?![\w])/i, "a number directly against AS"}
@@ -498,7 +498,7 @@ defmodule InfluxElixir.Client.Local.InfluxQLParser do
                 ~S{(?:[A-Za-z_]\w*|"_*")\s*(?:=~|!~|!=|<>|<=|>=|=|<|>)\s*(?:'_*'|[-+]?\d+(?:\.\d+)?|/_*/)}
               )
   @after_condition InfluxElixir.Client.Local.InfluxQLBlankRegex.blank_pattern(
-                     ~S{(?<![\w$.])(?:GROUP\s+BY\b|ORDER\s+BY\b|LIMIT\b|OFFSET\b|SLIMIT\b|SOFFSET\b|fill\s*\()}
+                     ~S{(?<![\w$.])(?:(?:GROUP\s+BY|ORDER\s+BY|LIMIT|OFFSET|SLIMIT|SOFFSET)(?![\w$.])|fill\s*\()}
                    )
 
   @spec check_blanks(binary()) :: :ok | {:error, binary()}
@@ -811,7 +811,7 @@ defmodule InfluxElixir.Client.Local.InfluxQLParser do
   @spec clauses_stop(binary(), non_neg_integer(), binary()) :: InfluxQLCheck.positioned()
   defp clauses_stop(whole, at, masked_rest) do
     stop =
-      ~q/(?<![\w$.])(?:GROUP|ORDER|LIMIT|OFFSET|SLIMIT|SOFFSET)\b|(?<![\w$.])tz(?=\s*\()/i
+      ~q/(?<![\w$.])(?:GROUP|ORDER|LIMIT|OFFSET|SLIMIT|SOFFSET)(?![\w$.])|(?<![\w$.])tz(?=\s*\()/i
       |> Regex.scan(masked_rest, return: :index)
       |> Enum.find_value(fn [{from, _size}] ->
         with true <- clause_position?(masked_rest, from),

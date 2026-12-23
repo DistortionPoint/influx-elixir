@@ -95,7 +95,7 @@ defmodule InfluxElixir.Client.Local.InfluxQLGroup do
   defp plain_before?(before) do
     cond do
       before =~ ~q/^\s*$/ -> true
-      before =~ ~q/(?<![\w$.])(?:ORDER|S?LIMIT|S?OFFSET)\b/i -> false
+      before =~ ~q/(?<![\w$.])(?:ORDER|S?LIMIT|S?OFFSET)(?![\w$.])/i -> false
       # A `fill()` before it ends the clauses `GROUP BY` may follow: what comes after is left
       # over (see `InfluxQLCheck.cut_where/2`).
       before =~ InfluxQLText.fill_call() -> false

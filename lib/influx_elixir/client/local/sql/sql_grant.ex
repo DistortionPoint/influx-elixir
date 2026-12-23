@@ -22,7 +22,7 @@ defmodule InfluxElixir.Client.Local.SQLGrant do
   # double has worded, and a `FUNCTION` takes one name and arguments, so these are refused by
   # name, and so is the parser error of a statement that has one.
 
-  alias InfluxElixir.Client.Local.{SQLDdl, SQLError, SQLTokenizer}
+  alias InfluxElixir.Client.Local.{SQLDdl, SQLError, SQLStatement, SQLTokenizer}
 
   # The privileges these statements take (every other word is where the parser expects a
   # privilege keyword).
@@ -53,7 +53,7 @@ defmodule InfluxElixir.Client.Local.SQLGrant do
   @doc "The engine's name for a statement of these, or `:unknown`."
   @spec display(binary()) :: {:ok, binary()} | :unknown
   def display(text) do
-    with {:ok, tokens} <- SQLTokenizer.tokenize(text),
+    with {:ok, tokens} <- SQLTokenizer.tokenize(SQLStatement.without_leading_semicolons(text)),
          [{:word, _p, verb, _l, _c} | rest] <- Enum.reject(tokens, &SQLDdl.end_of?/1),
          {:ok, privileges, rest} <- privileges(rest),
          {:ok, object, rest} <- object(rest),
@@ -76,7 +76,7 @@ defmodule InfluxElixir.Client.Local.SQLGrant do
   """
   @spec error(binary()) :: SQLError.t() | nil
   def error(text) do
-    with {:ok, tokens} <- SQLTokenizer.tokenize(text),
+    with {:ok, tokens} <- SQLTokenizer.tokenize(SQLStatement.without_leading_semicolons(text)),
          [{:word, _p, verb, _l, _c} | rest] <- tokens,
          true <- verb in ["GRANT", "REVOKE", "DENY"],
          {:ok, _privileges, rest} <- privileges(rest) do

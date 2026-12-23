@@ -540,7 +540,7 @@ defmodule InfluxElixir.Client.Local.InfluxQLQuery do
   # which the double's SQL cannot say.
   @spec no_column(map()) :: {:ok, []} | {:error, map()}
   defp no_column(%{where: where} = spec) do
-    if InfluxQLText.mask_literals(where) =~ ~q/(?<![\w$.])OR\b/i,
+    if InfluxQLText.mask_literals(where) =~ ~q/(?<![\w$.])OR(?![\w$.])/i,
       do: show_refusal(spec, "a WHERE with OR that names a column the measurement lacks"),
       else: {:ok, []}
   end

@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **`Client.Local.SQLStatement.parser_error/3`, `Client.Local.SQLStatement.bare_error/2`, `Client.Local.SQLDdl.error/1`, `Client.Local.SQLGrant` (`display/1` and `error/1`), `Client.Local.SQLDml.error/5`, and `Client.Local.SQLSyntax` (`check/2` and `nesting_verdict/1`) did not blank leading empty-statement semicolons (`;`) when preceded by or combined with comments (`; /* c */ foo`, `; CREATE TRIGGER t`, `; GRANT x`, `/* c */ ; DELETE FROM m WHERE v = 1`), `Client.Local.SQLStatement.bare_error/2` did not allow `--` or `/* ... */` comments after bare statement words (`; /* c */ TRUNCATE /* c2 */ ; -- trailing`), `Client.Local.InfluxQLShowCondition` (`@cond_end` and `condition_end/2`) truncated `WHERE` conditions at bare `fill` column names (`SHOW MEASUREMENTS WHERE fill = 'a'`) or `fill(...)` calls inside `WHERE` (`SHOW MEASUREMENTS WHERE fill(1) = 1`), and `Client.Local.InfluxQLCheck`, `Client.Local.InfluxQLGroup.plain_before?/1`, `Client.Local.InfluxQLParser` (`INTO`, `@after_condition`, `clauses_stop/3`), and `Client.Local.InfluxQLQuery.no_column/1` (`OR`) used `\b` instead of `(?![\w$.])` (`SELECT count(v) FROM into.m WHERE v > 0 GROUP BY host`).**
+  `SQLStatement.without_leading_semicolons/1` now blanks leading `;` tokens across whitespace and comments for `SQLStatement`, `SQLDdl`, `SQLGrant`, `SQLDml`, and `SQLSyntax`, `SQLStatement.bare_error/2` skips trailing comments before and after an optional `;` via `split_blank_strict/1`, `InfluxQLShowCondition` checks `InfluxQLCheck.clause_position?/2` on `fill\s*\(`, and `InfluxQLCheck`, `InfluxQLGroup`, `InfluxQLParser`, `InfluxQLShowCondition`, and `InfluxQLQuery` use `(?![\w$.])` at keyword endings.
+
 ## [0.1.86] - 2026-12-22
 
 ### Fixed

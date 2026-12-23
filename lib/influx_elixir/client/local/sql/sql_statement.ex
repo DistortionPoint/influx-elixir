@@ -166,10 +166,16 @@ defmodule InfluxElixir.Client.Local.SQLStatement do
   @spec parser_error(binary(), SQLTokenizer.result() | nil, SQLTokenizer.position()) ::
           SQLError.t() | nil
   def parser_error(sql, tokenized \\ nil, at \\ {1, 1}) do
-    {blank, rest} = split_blank(sql)
+    if String.valid?(sql) do
+      clean = without_leading_semicolons(sql)
+      {blank, rest} = split_blank(clean)
+      do_parser_error(clean, rest, blank, tokenized, at)
+    end
+  end
 
+  defp do_parser_error(clean, rest, blank, tokenized, at) do
     cond do
-      not String.valid?(sql) or rest == "" or String.starts_with?(rest, "(") ->
+      rest == "" or String.starts_with?(rest, "(") ->
         nil
 
       # The parser reads a statement that begins with `CASE` as the start of an expression, and
@@ -180,7 +186,7 @@ defmodule InfluxElixir.Client.Local.SQLStatement do
         )
 
       statement_word?(rest) ->
-        phrase_error(sql, tokenized, at)
+        phrase_error(clean, tokenized, at)
 
       true ->
         case printed(rest) do
@@ -374,45 +380,116 @@ defmodule InfluxElixir.Client.Local.SQLStatement do
   """
   @spec bare_error(binary(), SQLTokenizer.position()) :: SQLError.t() | nil
   def bare_error(sql, at \\ {1, 1}) do
-    {blank, rest} = split_blank(sql)
+    if String.valid?(sql) do
+      clean = without_leading_semicolons(sql)
+      {blank, rest} = split_blank(clean)
 
-    with true <- String.valid?(sql),
-         [word, tail] <- Regex.run(~r/\A([A-Za-z]+)(\s*;?\s*)\z/, rest, capture: :all_but_first),
-         upper = String.upcase(word),
-         true <- upper in @statement_words do
-      bare(upper, {at, blank}, String.length(word), tail)
-    else
-      _not_bare -> nil
+      with [word, tail] <-
+             Regex.run(~r/\A([A-Za-z]+)(?![\p{L}\p{N}_$])(.*)\z/su, rest, capture: :all_but_first),
+           upper = String.upcase(word),
+           true <- upper in @statement_words,
+           {:ok, found_text} <- bare_tail(tail, {at, blank}, String.length(word)) do
+        bare(upper, found_text)
+      else
+        _not_bare -> nil
+      end
     end
   end
 
-  @spec bare(binary(), {SQLTokenizer.position(), binary()}, non_neg_integer(), binary()) ::
-          SQLError.t()
-  defp bare(word, _start, _length, _tail) when is_map_key(@complete, word),
+  @spec bare(binary(), binary()) :: SQLError.t()
+  defp bare(word, _found_text) when is_map_key(@complete, word),
     do: Map.fetch!(@complete, word)
 
-  defp bare(word, start, length, tail) do
-    SQLError.parser("Expected: #{Map.fetch!(@needs, word)}, found: #{found(start, length, tail)}")
-  end
+  defp bare(word, found_text),
+    do: SQLError.parser("Expected: #{Map.fetch!(@needs, word)}, found: #{found_text}")
 
   # `EOF`, or the `;` that ends the text, at its line and column: the blank before the word
   # starts at `at`, and keeps its newlines.
-  @spec found({SQLTokenizer.position(), binary()}, non_neg_integer(), binary()) :: binary()
-  defp found({at, blank}, length, tail) do
-    case :binary.match(tail, ";") do
-      :nomatch ->
-        "EOF"
+  @spec bare_tail(binary(), {SQLTokenizer.position(), binary()}, non_neg_integer()) ::
+          {:ok, binary()} | :error
+  defp bare_tail(tail, {at, blank}, length) do
+    {before_semi, after_blank} = split_blank_strict(tail)
 
-      {semicolon, _length} ->
-        {line, column} =
-          SQLTokenizer.advance(
-            at,
-            blank <> String.duplicate(" ", length) <> binary_part(tail, 0, semicolon)
-          )
+    case after_blank do
+      "" ->
+        {:ok, "EOF"}
 
-        "; at Line: #{line}, Column: #{column}"
+      ";" <> after_semi ->
+        {_after_semi_blank, trailing} = split_blank_strict(after_semi)
+
+        if trailing == "" do
+          {line, column} =
+            SQLTokenizer.advance(at, blank <> String.duplicate(" ", length) <> before_semi)
+
+          {:ok, "; at Line: #{line}, Column: #{column}"}
+        else
+          :error
+        end
+
+      _other ->
+        :error
     end
   end
+
+  @doc """
+  Replaces any leading `;` tokens (empty statements before the statement, separated by
+  whitespace or comments) with spaces so that the line and column of every token after
+  them remain unchanged.
+  """
+  @spec without_leading_semicolons(binary()) :: binary()
+  def without_leading_semicolons(sql), do: blank_leading_semicolons(sql, [])
+
+  @spec blank_leading_semicolons(binary(), iodata()) :: binary()
+  defp blank_leading_semicolons(<<?;, rest::binary>>, acc),
+    do: blank_leading_semicolons(rest, [?\s | acc])
+
+  defp blank_leading_semicolons(<<c, rest::binary>>, acc) when c in [?\s, ?\t, ?\r, ?\n],
+    do: blank_leading_semicolons(rest, [c | acc])
+
+  defp blank_leading_semicolons(<<"--", rest::binary>> = text, acc) do
+    after_line = SQLLexer.skip_line(rest)
+    line = binary_part(text, 0, byte_size(text) - byte_size(after_line))
+    blank_leading_semicolons(after_line, [line | acc])
+  end
+
+  defp blank_leading_semicolons(<<"/*", rest::binary>> = text, acc) do
+    case SQLLexer.skip_block(rest) do
+      {:ok, after_comment} ->
+        comment = binary_part(text, 0, byte_size(text) - byte_size(after_comment))
+        blank_leading_semicolons(after_comment, [comment | acc])
+
+      :error ->
+        finish_leading(text, acc)
+    end
+  end
+
+  defp blank_leading_semicolons(rest, acc), do: finish_leading(rest, acc)
+
+  @spec finish_leading(binary(), iodata()) :: binary()
+  defp finish_leading(rest, []), do: rest
+  defp finish_leading(rest, acc), do: IO.iodata_to_binary([Enum.reverse(acc), rest])
+
+  @spec split_blank_strict(binary()) :: {binary(), binary()}
+  defp split_blank_strict(sql) do
+    rest = skip_blank_strict(sql)
+    {binary_part(sql, 0, byte_size(sql) - byte_size(rest)), rest}
+  end
+
+  @spec skip_blank_strict(binary()) :: binary()
+  defp skip_blank_strict(<<c, rest::binary>>) when c in [?\s, ?\t, ?\r, ?\n],
+    do: skip_blank_strict(rest)
+
+  defp skip_blank_strict(<<"--", rest::binary>>),
+    do: skip_blank_strict(SQLLexer.skip_line(rest))
+
+  defp skip_blank_strict(<<"/*", rest::binary>> = text) do
+    case SQLLexer.skip_block(rest) do
+      {:ok, after_comment} -> skip_blank_strict(after_comment)
+      :error -> text
+    end
+  end
+
+  defp skip_blank_strict(rest), do: rest
 
   # The leading whitespace and comments, and what follows them.
   @spec split_blank(binary()) :: {binary(), binary()}

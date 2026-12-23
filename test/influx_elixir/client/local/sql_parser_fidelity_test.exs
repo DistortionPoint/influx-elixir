@@ -2471,6 +2471,64 @@ defmodule InfluxElixir.Client.Local.SQLParserFidelityTest do
                  "SELECT DATE_BIN(INTERVAL'1 hour', time) AS b, COUNT(*) AS c FROM m GROUP BY DATE_BIN(INTERVAL'1 hour', time) ORDER BY b ASC",
                  database: "test_db"
                )
+
+      assert {:error, %{status: 400, body: leading_semi_err}} =
+               Local.query_sql(conn, "; /* c */ foo", database: "test_db")
+
+      assert leading_semi_err =~
+               ~S[ParserError("Expected: an SQL statement, found: foo at Line: 1, Column: 11")]
+
+      assert {:error, %{status: 400, body: bare_comment_err}} =
+               Local.execute_sql(conn, "; /* c */ TRUNCATE /* c2 */ ; -- trailing",
+                 database: "test_db"
+               )
+
+      assert bare_comment_err =~
+               ~S[ParserError("Expected: identifier, found: ; at Line: 1, Column: 29")]
+
+      assert {:error, %{status: 400, body: ddl_semi_err}} =
+               Local.execute_sql(conn, "; CREATE TRIGGER t", database: "test_db")
+
+      assert ddl_semi_err =~
+               ~S[ParserError("Expected: one of FOR or BEFORE or AFTER or INSTEAD, found: EOF")]
+
+      assert {:error, %{status: 400, body: grant_semi_err}} =
+               Local.execute_sql(conn, "; GRANT x", database: "test_db")
+
+      assert grant_semi_err =~
+               ~S[ParserError("Expected: a privilege keyword, found: x at Line: 1, Column: 9")]
+
+      assert {:error, %{status: 400, body: dml_comment_semi_err}} =
+               Local.execute_sql(conn, "/* c */ ; DELETE FROM m WHERE v = 1", database: "test_db")
+
+      assert dml_comment_semi_err == "Error during planning: DML not supported: Delete"
+
+      assert {:error, %{status: 400, body: show_fill_call_err}} =
+               Local.query_influxql(
+                 conn,
+                 "SHOW MEASUREMENTS WHERE fill(1) = 1",
+                 database: "test_db"
+               )
+
+      assert show_fill_call_err =~ "unsupported InfluxQL (fill() in a WHERE)"
+
+      assert {:ok, []} =
+               Local.query_influxql(
+                 conn,
+                 "SHOW MEASUREMENTS WHERE fill = 'a'",
+                 database: "test_db"
+               )
+
+      assert {:ok,
+              [
+                %{"host" => "a", "count" => 1},
+                %{"host" => "b", "count" => 1}
+              ]} =
+               Local.query_influxql(
+                 conn,
+                 "SELECT count(v) FROM into.m WHERE v > 0 GROUP BY host",
+                 database: "test_db"
+               )
     end
   end
 end
