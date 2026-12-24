@@ -764,29 +764,11 @@ defmodule InfluxElixir.Client.Local.SQLParser do
           {:ok, {expr, output}}
         end
 
-      source = plain_column(body) ->
+      source = SQLLiteral.plain_column(body) ->
         {:ok, {source, alias_name || source}}
 
       true ->
         expression_projection(trimmed, body, alias_name, qualifier)
-    end
-  end
-
-  # A column the select item names, however many pairs of parentheses wrap it
-  # (`(v)` is named `v`, as the engine names it); `nil` for anything else,
-  # a wrapped constant (`(1)`) included.
-  @wrapped_column ~r/\A((?:\(\s*)*)([\p{L}\p{N}_]+|"(?:[^"]|"")*")((?:\s*\))*)\z/u
-
-  @spec plain_column(binary()) :: binary() | nil
-  defp plain_column(body) do
-    with [_full, opens, name, closes] <- Regex.run(@wrapped_column, body),
-         true <-
-           String.length(opens |> String.replace(~r/\s/, "")) ==
-             String.length(String.replace(closes, ~r/\s/, "")),
-         true <- SQLLiteral.column_token?(name) do
-      SQLSelect.name(name)
-    else
-      _not_a_column -> nil
     end
   end
 

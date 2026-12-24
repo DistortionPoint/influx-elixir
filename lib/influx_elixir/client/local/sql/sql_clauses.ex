@@ -326,20 +326,7 @@ defmodule InfluxElixir.Client.Local.SQLClauses do
     end
   end
 
-  # `GROUP BY (n)` and `GROUP BY ((n))` group by `n`; a tuple, `(n, x)`, is
-  # left as written.
-  @spec unparenthesize(binary()) :: binary()
-  defp unparenthesize("(" <> inner = item) do
-    with {:ok, body, ""} <- SQLMask.balanced(inner),
-         [_single] <- SQLMask.split_commas(body),
-         trimmed when trimmed != "" <- String.trim(body) do
-      unparenthesize(trimmed)
-    else
-      _tuple_or_empty -> item
-    end
-  end
-
-  defp unparenthesize(item), do: item
+  defp unparenthesize(item), do: SQLLiteral.unparenthesize(item)
 
   @doc """
   The refusal of a `GROUP BY` that holds a tuple (`GROUP BY (n, x)`): the

@@ -111,12 +111,12 @@ defmodule InfluxElixir.Client.Local.InfluxQLCheck do
   defp split_fill(where, masked_rest, %{"where" => {from, _length}}) when from >= 0 do
     masked = binary_part(masked_rest, from, min(byte_size(where), byte_size(masked_rest) - from))
 
-    with [{start, _size}] <- Regex.run(InfluxQLText.fill_call(), masked, return: :index),
-         true <- clause_position?(masked, start) do
-      {binary_part(where, 0, start), {:fill, from + start}}
-    else
-      _no_clause -> {where, nil}
-    end
+    InfluxQLText.fill_call()
+    |> Regex.scan(masked, return: :index)
+    |> Enum.find_value({where, nil}, fn [{start, _size}] ->
+      if clause_position?(masked, start),
+        do: {binary_part(where, 0, start), {:fill, from + start}}
+    end)
   end
 
   defp split_fill(where, _masked_rest, _indexes), do: {where, nil}

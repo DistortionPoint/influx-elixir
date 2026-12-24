@@ -215,11 +215,15 @@ defmodule InfluxElixir.Client.Local.InfluxQLBlanks do
 
   # Where a `WHERE` condition starts and ends in the text, read once: the `WHERE` keywords and
   # the clause keywords that end a condition, as `{end of the word, :where | :end}` in order.
-  @stage ~q/(?<![\w$.])(?:(WHERE)|(GROUP|ORDER|S?LIMIT|S?OFFSET|tz|fill))(?![\w])/i
+  @stage ~q/(?<![\w$.])(?:(WHERE)(?![\w$.])|(?:GROUP|ORDER|S?LIMIT|S?OFFSET)(?![\w$.])|(?:tz|fill)(?=[ \t\n]*\())/i
 
   defp condition_stages(masked_rest) do
-    for [{from, size}, {where, _size} | _rest] <- Regex.scan(@stage, masked_rest, return: :index) do
-      {from + size, if(where == from, do: :where, else: :end)}
+    for [{from, size} | groups] <- Regex.scan(@stage, masked_rest, return: :index),
+        where? = match?([{^from, _size}], groups),
+        where? or
+          String.downcase(binary_part(masked_rest, from, size)) not in ["tz", "fill"] or
+          InfluxQLCheck.clause_position?(masked_rest, from) do
+      {from + size, if(where?, do: :where, else: :end)}
     end
   end
 

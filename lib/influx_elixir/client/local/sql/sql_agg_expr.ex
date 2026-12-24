@@ -74,7 +74,7 @@ defmodule InfluxElixir.Client.Local.SQLAggExpr do
   @spec expression_shape?(binary()) :: boolean()
   defp expression_shape?(body) do
     case SQLSelect.aggregate_spans(body) do
-      [] -> not SQLLiteral.name_token?(body)
+      [] -> not SQLLiteral.name_token?(SQLLiteral.unparenthesize(body))
       [{0, length}] -> length != byte_size(body)
       _several -> true
     end

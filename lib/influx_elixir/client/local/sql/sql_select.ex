@@ -200,8 +200,8 @@ defmodule InfluxElixir.Client.Local.SQLSelect do
         constant = constant(body) ->
           parse_constant_column(col, constant, alias_name)
 
-        SQLLiteral.name_token?(body) ->
-          parse_grouping_column(body, alias_name)
+        SQLLiteral.name_token?(SQLLiteral.unparenthesize(body)) ->
+          parse_grouping_column(SQLLiteral.unparenthesize(body), alias_name)
 
         true ->
           {:error, SQLError.refusal("unsupported column expression: #{col}")}

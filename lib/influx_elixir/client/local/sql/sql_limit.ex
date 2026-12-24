@@ -30,11 +30,11 @@ defmodule InfluxElixir.Client.Local.SQLLimit do
   # a number, NULL, a $name, or an identifier that is not a keyword continuing
   # an expression or clause. A name after them is the engine's schema error, a
   # negative or fractional number its own, all answered by `check/2`.
-  @start "(?<![\\w$.\"])(?:LIMIT|OFFSET)\\s+(?:-?\\.?[0-9]|NULL\\b|\\$|(?!(?:#{@not_limit_name})\\b)[\\p{L}_][\\p{L}\\p{N}_]*)"
+  @start "(?<![\\w$.\"])(?:LIMIT|OFFSET)\\s+(?:-?\\.?[0-9]|NULL(?![\\w$])|\\$|(?!(?:#{@not_limit_name})(?![\\w$]))[\\p{L}_][\\p{L}\\p{N}_]*)"
 
-  @having_not_next "(?:ASC|DESC|NULLS|AND|OR|XOR|IS|IN|BETWEEN|LIKE|ILIKE)(?![\\w$])|" <>
+  @having_not_next "(?:ASC|DESC|NULLS|AND|OR|XOR|IS|IN|BETWEEN|LIKE|ILIKE|SIMILAR|ESCAPE|WHEN|THEN|ELSE|END|AS)(?![\\w$])|" <>
                      "ORDER\\s+BY(?![\\w$])|GROUP\\s+BY(?![\\w$])|" <>
-                     "FROM\\s+[\\p{L}\\p{N}_\"$]|#{@start}|[=<>!+*/%|:,]"
+                     "FROM\\s+[\\p{L}\\p{N}_\"$]|#{@start}|[=<>!+*/%|:,~&^)]|-\\s"
 
   @having_start "(?<![\\w$.\"])(?<!,\\s)(?<!\\bBY\\s)HAVING(?=\\s+(?!#{@having_not_next})\\S)"
 

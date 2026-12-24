@@ -2226,8 +2226,8 @@ defmodule InfluxElixir.Client.Local.SQLParserFidelityTest do
                  database: "test_db"
                )
 
-      assert {:error, %{status: 400, body: "Client.Local: unsupported DISTINCT query: " <> _rest}} =
-               Local.query_sql(conn, "SELECT DISTINCT(v) FROM m", database: "test_db")
+      assert {:ok, [%{"v" => 10}, %{"v" => 20}, %{}]} =
+               Local.query_sql(conn, "SELECT DISTINCT(v) FROM m ORDER BY v", database: "test_db")
 
       for bad_rel_sql <- [
             "SELECT sum(v) + other.v FROM m",
@@ -2562,6 +2562,45 @@ defmodule InfluxElixir.Client.Local.SQLParserFidelityTest do
 
       assert {:ok, [_first | _rest]} =
                Local.query_sql(conn, ~S[DESCRIBE"m"], database: "test_db")
+
+      assert {:ok, [%{"host" => "a", "c" => 2}, %{"host" => "b", "c" => 1}]} =
+               Local.query_sql(
+                 conn,
+                 "SELECT (host), count(*) AS c FROM m GROUP BY (host) ORDER BY (host)",
+                 database: "test_db"
+               )
+
+      assert {:ok, [%{"host" => "a"}, %{"host" => "b"}]} =
+               Local.query_sql(
+                 conn,
+                 "SELECT DISTINCT (host) FROM m GROUP BY (host) HAVING count(*) > 0 ORDER BY (host)",
+                 database: "test_db"
+               )
+
+      assert {:ok, [%{"host" => "a", "v" => 20}, %{"host" => "b", "v" => 10}]} =
+               Local.query_sql(
+                 conn,
+                 "SELECT DISTINCT ON ((host)) (host), v FROM m WHERE v IS NOT NULL ORDER BY (host), time",
+                 database: "test_db"
+               )
+
+      assert {:ok, [%{"having" => 3}]} =
+               Local.query_sql(
+                 conn,
+                 "SELECT having FROM m WHERE (having ) = 3 AND having - 1 = 2 AND " <>
+                   "CASE WHEN having = 3 THEN true ELSE false END",
+                 database: "test_db"
+               )
+
+      assert {:error, %{status: 400, body: fill_cr_in_where_err}} =
+               Local.query_influxql(
+                 conn,
+                 "SELECT v FROM m WHERE fill > 0 AND fill\r(1) > 2",
+                 database: "test_db"
+               )
+
+      assert fill_cr_in_where_err =~
+               "unsupported InfluxQL (a carriage return after fill, tz or a fill() option)"
     end
   end
 end

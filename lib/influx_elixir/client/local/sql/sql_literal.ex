@@ -80,12 +80,44 @@ defmodule InfluxElixir.Client.Local.SQLLiteral do
   def unquoted(text), do: if(identifier?(text), do: identifier_name(text), else: text)
 
   @doc """
+  Strips balanced outer parentheses from `item` (`(n)` and `((n))` become `n`),
+  leaving empty parentheses `()`, tuples `(n, x)`, and multi-part expressions
+  `(a) + (b)` unchanged.
+  """
+  @spec unparenthesize(binary()) :: binary()
+  def unparenthesize("(" <> inner = item) do
+    with {:ok, body, ""} <- SQLMask.balanced(inner),
+         [_single] <- SQLMask.split_commas(body),
+         trimmed when trimmed != "" <- String.trim(body) do
+      unparenthesize(trimmed)
+    else
+      _tuple_or_empty -> item
+    end
+  end
+
+  def unparenthesize(item), do: item
+
+  @doc """
+  The column name `body` names, however many pairs of parentheses wrap it
+  (`(v)` is `"v"`), or `nil` when `body` is not a column token.
+  """
+  @spec plain_column(binary()) :: binary() | nil
+  def plain_column(body) do
+    unwrapped = body |> String.trim() |> unparenthesize()
+    if column_token?(unwrapped), do: unquoted(unwrapped)
+  end
+
+  @doc """
   Splits a comma-separated list of column tokens into their unquoted column names, or
-  returns `nil` when the list is empty or any item is not a `column_token?/1`.
+  returns `nil` when the list is empty or any item is not a (possibly parenthesized)
+  `column_token?/1`.
   """
   @spec plain_columns(binary()) :: [binary()] | nil
   def plain_columns(columns) do
-    items = columns |> SQLMask.split_commas() |> Enum.map(&String.trim/1)
+    items =
+      columns
+      |> SQLMask.split_commas()
+      |> Enum.map(&(&1 |> String.trim() |> unparenthesize()))
 
     if items != [""] and Enum.all?(items, &column_token?/1),
       do: Enum.map(items, &unquoted/1)

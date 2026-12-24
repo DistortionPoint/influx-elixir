@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **`Client.Local.SQLLiteral.plain_columns/1`, `Client.Local.SQLAggExpr.expression_shape?/1`, and `Client.Local.SQLSelect.parse_item/2` did not unwrap balanced outer parentheses around column tokens in `SELECT DISTINCT`, `SELECT DISTINCT ON`, and aggregate/grouped `SELECT` lists (`SELECT DISTINCT(v) FROM m`, `SELECT DISTINCT (host) FROM m GROUP BY (host) HAVING count(*) > 0 ORDER BY (host)`, `SELECT DISTINCT ON ((host)) (host), v FROM m ORDER BY (host), time`, `SELECT (host), count(*) AS c FROM m GROUP BY (host)`), `Client.Local.SQLLimit.@having_not_next` and `Client.Local.SQLLimit.@start` misclassified columns named `having` in `WHERE`, `GROUP BY`, or `ORDER BY` when followed by `WHEN` / `THEN` / `ELSE` / `END` / `SIMILAR` / `ESCAPE` / `AS`, binary `- `, `~`, or `)` (`WHERE (having ) = 3 AND having - 1 = 2 AND CASE WHEN having = 3 THEN true ELSE false END`) and used `\b` instead of `(?![\w$])` in `@start`, and `Client.Local.InfluxQLBlanks.@stage` and `Client.Local.InfluxQLCheck.split_fill/3` treated bare `fill` / `tz` column references or operand-position `fill(...)` calls inside `WHERE` as clause boundaries (`SELECT v FROM m WHERE fill > 0 AND fill\r(1) > 2`).**
+  `SQLLiteral` now provides `unparenthesize/1` and `plain_column/1` for reuse across `SQLLiteral.plain_columns/1`, `SQLClauses`, `SQLParser`, `SQLAggExpr`, and `SQLSelect`, `SQLLimit` expands `@having_not_next` and uses `(?![\w$])` in `@start`, `InfluxQLBlanks.condition_stages/1` requires `(?=[ \t\n]*\()` and `InfluxQLCheck.clause_position?/2` for `tz` and `fill`, and `InfluxQLCheck.split_fill/3` scans all `fill(` matches for the first one in `clause_position?/2`.
+
 ## [0.1.87] - 2026-12-23
 
 ### Fixed
