@@ -316,7 +316,7 @@ defmodule InfluxElixir.Client.Local.SQLPredicate do
             expression_clause({:is_bool, expr, String.upcase(value) == "TRUE", negated != ""})
 
           {:error, _reason} = error ->
-            if SQLMask.match?(~r/(?<![\w$."])(?:BETWEEN|DISTINCT\s+FROM)\b/iu, operand),
+            if SQLMask.match?(~r/(?<![\w$."])(?:BETWEEN|DISTINCT\s+FROM)(?![\w$])/iu, operand),
               do: :nomatch,
               else: error
         end
@@ -554,12 +554,14 @@ defmodule InfluxElixir.Client.Local.SQLPredicate do
     "=" => :eq
   }
 
+  @top_comparison_scan ~r/(?<![\w$."])(CASE|END)(?![\w$])|>=|<=|!=|<>|>|<|=/iu
+
   @spec parse_binary_where_clause(binary()) ::
           {:ok, clause() | :always | :never} | {:error, map()}
   defp parse_binary_where_clause(trimmed) do
-    # The first operator outside a string literal, the two-character ones
-    # before their one-character prefixes.
-    case Regex.run(~r/>=|<=|!=|<>|>|<|=/u, SQLMask.mask(trimmed), return: :index) do
+    # The first operator outside a string literal and CASE ... END,
+    # the two-character ones before their one-character prefixes.
+    case top_level_comparison(SQLMask.mask(trimmed)) do
       nil ->
         unsupported_where(trimmed, no_operator(trimmed))
 
@@ -576,12 +578,30 @@ defmodule InfluxElixir.Client.Local.SQLPredicate do
     end
   end
 
+  @spec top_level_comparison(binary()) :: [{non_neg_integer(), pos_integer()}] | nil
+  defp top_level_comparison(masked) do
+    @top_comparison_scan
+    |> Regex.scan(masked, return: :index)
+    |> Enum.reduce_while(0, fn [{start, length} | _groups], cases ->
+      case masked |> binary_part(start, length) |> String.upcase() do
+        "CASE" -> {:cont, cases + 1}
+        "END" -> {:cont, max(cases - 1, 0)}
+        _op when cases == 0 -> {:halt, [{start, length}]}
+        _op -> {:cont, cases}
+      end
+    end)
+    |> case do
+      [{_start, _length}] = match -> match
+      _cases -> Regex.run(~r/>=|<=|!=|<>|>|<|=/u, masked, return: :index)
+    end
+  end
+
   @spec comparison_clause(binary(), binary(), binary(), binary()) ::
           {:ok, clause() | :always | :never} | {:error, map()}
   defp comparison_clause(text, left, right, trimmed) do
     op = Map.fetch!(@comparison_operators, text)
 
-    case {left, right} do
+    case {SQLLiteral.plain_column(left), SQLLiteral.plain_column(right)} do
       {"time", _right} -> time_comparison(op, text, right)
       {_left, "time"} -> mirrored_time_comparison(op, text, left, trimmed)
       _no_time -> value_comparison(op, left, right, trimmed)
@@ -759,8 +779,8 @@ defmodule InfluxElixir.Client.Local.SQLPredicate do
       String.downcase(text) in ["null", "true", "false"] ->
         {:ok, {:expr, {:lit, keyword(text)}}}
 
-      SQLLiteral.column_token?(text) ->
-        {:ok, SQLLiteral.unquoted(text)}
+      column = SQLLiteral.plain_column(text) ->
+        {:ok, column}
 
       true ->
         arithmetic_operand(text)

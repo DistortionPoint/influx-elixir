@@ -209,8 +209,9 @@ defmodule InfluxElixir.Client.Local.SQLDmlExpr do
   defp alias_word([{:word, _p, "AS", _l, _c}, {:word, printed, _u, _l2, _c2} | rest]),
     do: {:ok, String.downcase(printed, :ascii), rest}
 
-  defp alias_word([{:word, _p, "AS", _l, _c}, {:quoted, printed, _u, _l2, _c2} | rest]),
-    do: quoted_alias(printed, rest)
+  defp alias_word([{:word, _p, "AS", _l, _c}, {kind, printed, _u, _l2, _c2} | rest])
+       when kind in [:quoted, :string],
+       do: quoted_alias(printed, rest)
 
   defp alias_word([{:word, _p, "AS", _l, _c}, token | _rest]),
     do: {:error, SQLDdl.expected("an identifier after AS", token)}
@@ -297,9 +298,8 @@ defmodule InfluxElixir.Client.Local.SQLDmlExpr do
 
   @spec from_tables([token()]) :: parsed(true)
   defp from_tables([{kind, _p, _u, _l, _c} | _rest] = tokens) when kind in [:word, :quoted] do
-    with {:ok, _name, rest} <- name_chain(tokens) do
-      rest = from_alias(rest)
-
+    with {:ok, _name, rest} <- name_chain(tokens),
+         {:ok, _alias, rest} <- select_alias(rest) do
       case rest do
         [{:symbol, ",", _u2, _l2, _c2} | more] ->
           from_tables(more)
@@ -319,18 +319,6 @@ defmodule InfluxElixir.Client.Local.SQLDmlExpr do
 
   defp from_tables([token | _rest]), do: {:error, SQLDdl.expected("identifier", token)}
 
-  @spec from_alias([token()]) :: [token()]
-  defp from_alias([{:word, _p, "AS", _l, _c}, {kind, _p2, _u, _l2, _c2} | rest])
-       when kind in [:word, :quoted],
-       do: rest
-
-  defp from_alias([{:word, _p, upper, _l, _c} | _rest] = tokens)
-       when upper in @alias_reserved or upper in @join_words,
-       do: tokens
-
-  defp from_alias([{:word, _p, _upper, _l, _c} | rest]), do: rest
-  defp from_alias(tokens), do: tokens
-
   @spec optional([token()], binary()) :: parsed(ast() | nil)
   defp optional([{:word, _p, keyword, _l, _c} | rest], keyword), do: expr(rest)
   defp optional(tokens, _keyword), do: {:ok, nil, tokens}
@@ -344,15 +332,9 @@ defmodule InfluxElixir.Client.Local.SQLDmlExpr do
   defp returning_items([{:symbol, "*", _u, _l, _c} | rest]), do: returning_more(rest)
 
   defp returning_items(tokens) do
-    with {:ok, _item, rest} <- expr(tokens) do
-      case rest do
-        [{:word, _p, "AS", _l, _c}, {kind, _p2, _u2, _l2, _c2} | more]
-        when kind in [:word, :quoted] ->
-          returning_more(more)
-
-        _no_alias ->
-          returning_more(rest)
-      end
+    with {:ok, _item, rest} <- expr(tokens),
+         {:ok, _alias, rest} <- select_alias(rest) do
+      returning_more(rest)
     end
   end
 

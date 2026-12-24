@@ -2601,6 +2601,50 @@ defmodule InfluxElixir.Client.Local.SQLParserFidelityTest do
 
       assert fill_cr_in_where_err =~
                "unsupported InfluxQL (a carriage return after fill, tz or a fill() option)"
+
+      assert {:ok, [%{"having" => 3}]} =
+               Local.query_sql(
+                 conn,
+                 "SELECT having FROM m WHERE CASE WHEN having = 3 THEN having ELSE 0 END = 3",
+                 database: "test_db"
+               )
+
+      assert {:ok, [%{"v" => 20}, %{"v" => 10}]} =
+               Local.query_sql(
+                 conn,
+                 "SELECT v FROM m WHERE (time) > '2020-01-01T00:00:00Z' AND " <>
+                   "'2025-01-01T00:00:00Z' > (time) AND (time) IS NOT NULL AND " <>
+                   "(time) BETWEEN '2020-01-01T00:00:00Z' AND '2025-01-01T00:00:00Z' " <>
+                   "ORDER BY time",
+                 database: "test_db"
+               )
+
+      assert {:ok,
+              [
+                %{"b" => ~U[1970-01-01 00:00:00.000000Z], "c" => 1},
+                %{"b" => ~U[2024-01-01 00:00:00.000000Z], "c" => 2}
+              ]} =
+               Local.query_sql(
+                 conn,
+                 "SELECT (DATE_BIN(INTERVAL '1 hour', (time))) AS b, COUNT(*) AS c " <>
+                   "FROM m GROUP BY (DATE_BIN(INTERVAL '1 hour', (time))) ORDER BY b ASC",
+                 database: "test_db"
+               )
+
+      assert {:error,
+              %{
+                status: 400,
+                body: "Error during planning: Delete-returning clause not yet supported"
+              }} =
+               Local.execute_sql(conn, ~S[DELETE FROM m AS 'a' RETURNING v "a"],
+                 database: "test_db"
+               )
+
+      assert {:error, %{status: 400, body: "Error during planning: Using clause not supported"}} =
+               Local.execute_sql(conn, ~S[DELETE FROM m USING m "a"], database: "test_db")
+
+      assert {:error, %{status: 400, body: "Error during planning: DML not supported: Update"}} =
+               Local.execute_sql(conn, "UPDATE m AS 'a' SET v = 1", database: "test_db")
     end
   end
 end
