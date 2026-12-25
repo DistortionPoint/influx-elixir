@@ -629,8 +629,11 @@ defmodule InfluxElixir.Client.Local.SQLPredicate do
   @spec mirrored_time_comparison(op(), binary(), binary(), binary()) ::
           {:ok, clause() | :always | :never} | {:error, map()}
   defp mirrored_time_comparison(op, text, left, trimmed) do
-    with true <- SQLLiteral.literal?(left) or SQLLiteral.param?(left) or null?(left),
-         {:ok, value} <- SQLTime.comparand(left) do
+    unwrapped = SQLLiteral.unparenthesize(left)
+
+    with true <-
+           SQLLiteral.literal?(unwrapped) or SQLLiteral.param?(unwrapped) or null?(unwrapped),
+         {:ok, value} <- SQLTime.comparand(unwrapped) do
       {:ok, {mirror(op), "time", on_the_left(value)}}
     else
       {:error, {:number, type}} ->

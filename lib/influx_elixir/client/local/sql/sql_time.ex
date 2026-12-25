@@ -84,14 +84,17 @@ defmodule InfluxElixir.Client.Local.SQLTime do
   """
   @spec comparand(binary()) :: comparand()
   def comparand(text) do
+    unwrapped =
+      if String.valid?(text), do: text |> String.trim() |> SQLLiteral.unparenthesize(), else: text
+
     cond do
       not String.valid?(text) -> {:error, unsupported(text)}
-      SQLLiteral.string?(text) -> {:ok, param(SQLLiteral.body(text))}
-      String.upcase(text) == "NULL" -> {:ok, nil}
-      match = Regex.run(@now_pattern, text) -> now_offset(match)
-      SQLLiteral.param?(text) -> {:ok, {:param, SQLLiteral.param_name(text)}}
-      SQLLiteral.identifier?(text) -> {:error, unsupported(text)}
-      type = number_type(text) -> {:error, {:number, type}}
+      SQLLiteral.string?(unwrapped) -> {:ok, param(SQLLiteral.body(unwrapped))}
+      String.upcase(unwrapped) == "NULL" -> {:ok, nil}
+      match = Regex.run(@now_pattern, unwrapped) -> now_offset(match)
+      SQLLiteral.param?(unwrapped) -> {:ok, {:param, SQLLiteral.param_name(unwrapped)}}
+      SQLLiteral.identifier?(unwrapped) -> {:error, unsupported(text)}
+      type = number_type(unwrapped) -> {:error, {:number, type}}
       true -> {:error, unsupported(text)}
     end
   end

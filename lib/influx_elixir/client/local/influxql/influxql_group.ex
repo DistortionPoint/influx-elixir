@@ -90,18 +90,25 @@ defmodule InfluxElixir.Client.Local.InfluxQLGroup do
 
   # What stands before `GROUP BY`: nothing, or a `WHERE` the keyword cannot be
   # part of (an operator or connective before it wants an operand, which a
-  # reserved word is not).
+  # reserved word is not), with no later clause (`ORDER`, `LIMIT`, `OFFSET`,
+  # `SLIMIT`, `SOFFSET`, `fill(...)`, `tz(...)`) already in clause position.
+  @later_clause ~q/(?<![\w$.])(?:(?:ORDER|S?LIMIT|S?OFFSET)(?![\w$.])|(?:fill|tz)\s*\()/i
+
   @spec plain_before?(binary()) :: boolean()
   defp plain_before?(before) do
     cond do
       before =~ ~q/^\s*$/ -> true
-      before =~ ~q/(?<![\w$.])(?:ORDER|S?LIMIT|S?OFFSET)(?![\w$.])/i -> false
-      # A `fill()` before it ends the clauses `GROUP BY` may follow: what comes after is left
-      # over (see `InfluxQLCheck.cut_where/2`).
-      before =~ InfluxQLText.fill_call() -> false
+      later_clause_in?(before) -> false
       before =~ InfluxQLText.open_operand() -> false
       true -> before =~ ~q/^\s*WHERE(?:\s+\S|(?=#{InfluxQLText.operand_open_class()}))/i
     end
+  end
+
+  @spec later_clause_in?(binary()) :: boolean()
+  defp later_clause_in?(before) do
+    @later_clause
+    |> Regex.scan(before, return: :index)
+    |> Enum.any?(fn [{at, _size}] -> InfluxQLCheck.fill_clause_position?(before, at) end)
   end
 
   @spec blank?(binary(), non_neg_integer()) :: boolean()

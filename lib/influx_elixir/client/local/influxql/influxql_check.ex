@@ -125,8 +125,19 @@ defmodule InfluxElixir.Client.Local.InfluxQLCheck do
   @spec clause_position?(binary(), non_neg_integer()) :: boolean()
   @doc false
   def clause_position?(masked, start) do
-    before = binary_part(masked, 0, start)
-    InfluxQLLex.trim_both_blanks(before) != "" and completes_operand?(masked, 0, start)
+    before = InfluxQLLex.trim_both_blanks(binary_part(masked, 0, start))
+
+    before != "" and not (before =~ ~q/(?<![\w$.])WHERE\z/i) and
+      completes_operand?(masked, 0, start)
+  end
+
+  # Whether a clause keyword or `fill(` at `start` in `masked_rest` stands where a clause may
+  # begin: at the start of the clauses, or after a complete operand in `WHERE`.
+  @spec fill_clause_position?(binary(), non_neg_integer()) :: boolean()
+  @doc false
+  def fill_clause_position?(masked_rest, start) do
+    InfluxQLLex.trim_both_blanks(binary_part(masked_rest, 0, start)) == "" or
+      clause_position?(masked_rest, start)
   end
 
   defp swallowed_in_group(masked_rest, index) do
@@ -380,13 +391,11 @@ defmodule InfluxElixir.Client.Local.InfluxQLCheck do
   defp swallowed(_masked_rest, nil), do: nil
 
   defp swallowed(masked_rest, {from, length}) do
-    case Regex.run(@clause_keyword, binary_part(masked_rest, from, length), return: :index) do
-      [{at, _size}] when at > 0 ->
-        if completes_operand?(masked_rest, from, at), do: {at, from + at}
-
-      _none_or_start ->
-        nil
-    end
+    @clause_keyword
+    |> Regex.scan(binary_part(masked_rest, from, length), return: :index)
+    |> Enum.find_value(fn [{at, _size}] ->
+      if at > 0 and completes_operand?(masked_rest, from, at), do: {at, from + at}
+    end)
   end
 
   # A clause keyword ends the condition only after a complete operand; after
@@ -928,13 +937,12 @@ defmodule InfluxElixir.Client.Local.InfluxQLCheck do
   @spec fill_error(binary(), non_neg_integer(), binary()) :: positioned() | nil
   @doc false
   def fill_error(whole, at, masked_rest) do
-    case Regex.run(InfluxQLText.fill_call(), masked_rest, return: :index) do
-      [{call_at, _size}] ->
-        read_fill_error(whole, at, masked_rest, call_at, fn _stop -> nil end)
-
-      nil ->
-        nil
-    end
+    InfluxQLText.fill_call()
+    |> Regex.scan(masked_rest, return: :index)
+    |> Enum.find_value(fn [{call_at, _size}] ->
+      if fill_clause_position?(masked_rest, call_at),
+        do: read_fill_error(whole, at, masked_rest, call_at, fn _stop -> nil end)
+    end)
   end
 
   defp read_fill_error(whole, at, masked_rest, call_at, on_ok) do

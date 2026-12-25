@@ -406,13 +406,25 @@ defmodule InfluxElixir.Client.Local.SQLExpr do
   defp like_ends([{:tok, op} | _rest]) when is_map_key(@comparisons, op),
     do: {:error, {:like_pattern, op}}
 
-  defp like_ends([{:word, word} | _rest]) when word in ["IN", "BETWEEN", "in", "between"],
-    do: {:error, {:like_pattern, String.upcase(word)}}
-
   defp like_ends([{:word, not_word}, {:word, word} | _rest]) do
-    if String.upcase(not_word) == "NOT" and String.upcase(word) in ["IN", "BETWEEN"],
-      do: {:error, {:like_pattern, "NOT " <> String.upcase(word)}},
-      else: :ok
+    upper_not = String.upcase(not_word)
+    upper_word = String.upcase(word)
+
+    cond do
+      upper_not in ["IN", "BETWEEN"] ->
+        {:error, {:like_pattern, upper_not}}
+
+      upper_not == "NOT" and upper_word in ["IN", "BETWEEN"] ->
+        {:error, {:like_pattern, "NOT " <> upper_word}}
+
+      true ->
+        :ok
+    end
+  end
+
+  defp like_ends([{:word, word} | _rest]) do
+    upper = String.upcase(word)
+    if upper in ["IN", "BETWEEN"], do: {:error, {:like_pattern, upper}}, else: :ok
   end
 
   defp like_ends(_rest), do: :ok
@@ -542,8 +554,8 @@ defmodule InfluxElixir.Client.Local.SQLExpr do
   # CAST(expr AS type): the tokens are `(`, the expression, `AS`, the type
   # name and `)`.
   defp parse_cast(tokens) do
-    with {:ok, inner, [{:word, as_kw}, {:word, _type} | _more] = after_inner}
-         when as_kw in ["AS", "as", "As"] <- parse_or(tokens),
+    with {:ok, inner, [{:word, as_kw}, {:word, _type} | _more] = after_inner} <- parse_or(tokens),
+         true <- keyword?(as_kw, "AS"),
          {:ok, target, [{:tok, ")"} | rest]} <- SQLCastType.read(tl(after_inner), inner) do
       {:ok, {:cast, inner, target}, rest}
     else

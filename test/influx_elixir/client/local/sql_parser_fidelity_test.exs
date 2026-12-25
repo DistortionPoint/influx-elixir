@@ -2645,6 +2645,64 @@ defmodule InfluxElixir.Client.Local.SQLParserFidelityTest do
 
       assert {:error, %{status: 400, body: "Error during planning: DML not supported: Update"}} =
                Local.execute_sql(conn, "UPDATE m AS 'a' SET v = 1", database: "test_db")
+
+      assert {:ok, [%{"v" => 20}, %{"v" => 10}]} =
+               Local.query_sql(
+                 conn,
+                 "SELECT v FROM m WHERE (time) > ('2020-01-01T00:00:00Z') AND " <>
+                   "('2025-01-01T00:00:00Z') > (time) AND " <>
+                   "(time) BETWEEN ('2020-01-01T00:00:00Z') AND ('2025-01-01T00:00:00Z') AND " <>
+                   "(time) IN (('2024-01-01T00:00:00Z'), ('2024-01-01T00:00:01Z')) " <>
+                   "ORDER BY time",
+                 database: "test_db"
+               )
+
+      assert {:error, %{status: 400, body: like_not_in_err}} =
+               Local.query_sql(
+                 conn,
+                 "SELECT 'ab' LIKE 'a' NOT IN ('b') AS r",
+                 database: "test_db"
+               )
+
+      assert like_not_in_err =~
+               "the pattern of a LIKE goes on with NOT IN, which the engine reads into the pattern"
+
+      assert {:error, %{status: 400, body: fill_then_tz_cr_err}} =
+               Local.query_influxql(
+                 conn,
+                 "SELECT v FROM m WHERE tz\r('UTC') = 1",
+                 database: "test_db"
+               )
+
+      assert fill_then_tz_cr_err =~
+               "unsupported InfluxQL (a carriage return after fill, tz or a fill() option)"
+
+      assert {:error, %{status: 400, body: tz_before_group_err}} =
+               Local.query_influxql(
+                 conn,
+                 "SELECT count(v) FROM m WHERE v = 1 tz('UTC') GROUP BY host",
+                 database: "test_db"
+               )
+
+      assert tz_before_group_err =~ "invalid InfluxQL statement at pos 45"
+
+      assert {:error, %{status: 400, body: fill_then_bad_fill_err}} =
+               Local.query_influxql(
+                 conn,
+                 "SELECT count(v) FROM m WHERE v = 1 AND fill(1) = 1 fill(bad)",
+                 database: "test_db"
+               )
+
+      assert fill_then_bad_fill_err =~ "only valid function calls"
+
+      assert {:error, %{status: 400, body: tz_swallowed_limit_err}} =
+               Local.query_influxql(
+                 conn,
+                 "SELECT v FROM m WHERE v = 1 AND tz(1) = 1 LIMIT x",
+                 database: "test_db"
+               )
+
+      assert tz_swallowed_limit_err =~ "only valid function calls"
     end
   end
 end
