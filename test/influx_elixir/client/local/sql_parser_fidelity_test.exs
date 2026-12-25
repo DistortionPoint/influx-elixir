@@ -2703,6 +2703,75 @@ defmodule InfluxElixir.Client.Local.SQLParserFidelityTest do
                )
 
       assert tz_swallowed_limit_err =~ "only valid function calls"
+
+      assert {:error, %{status: 400, body: group_tz_leftover_err}} =
+               Local.query_influxql(
+                 conn,
+                 "SELECT count(v) FROM m GROUP BY host tz('UTC') foo",
+                 database: "test_db"
+               )
+
+      assert group_tz_leftover_err =~ "Nom(\"foo\", Tag)"
+
+      assert {:error, %{status: 400, body: tz_zone_leftover_err}} =
+               Local.query_influxql(
+                 conn,
+                 "SELECT v FROM m tz('Nowhere') foo",
+                 database: "test_db"
+               )
+
+      assert tz_zone_leftover_err =~
+               "unsupported InfluxQL (a tz() zone other than UTC with a clause behind it)"
+
+      assert {:ok, [%{"v" => 20}]} =
+               Local.query_sql(
+                 conn,
+                 "SELECT v FROM m WHERE CASE WHEN v > 15 AND host = 'a' THEN true ELSE false END",
+                 database: "test_db"
+               )
+
+      assert {:ok, [%{"v" => 10}]} =
+               Local.query_sql(
+                 conn,
+                 "SELECT v FROM m WHERE CASE WHEN v = 10 OR v = 99 THEN 1 ELSE 0 END = 1 AND host = 'b'",
+                 database: "test_db"
+               )
+
+      assert {:ok,
+              [
+                %{
+                  "c" => 2,
+                  "k" => 1,
+                  "lv" => 20,
+                  "sf" => 20,
+                  "total" => 20
+                },
+                %{
+                  "c" => 1,
+                  "k" => 1,
+                  "lv" => 10,
+                  "sf" => 10,
+                  "total" => 10
+                }
+              ]} =
+               Local.query_sql(
+                 conn,
+                 "SELECT (COUNT(*)) AS c, (SUM(v)) AS total, (1) AS k, " <>
+                   "(LAST_VALUE((v) ORDER BY (time))) AS lv, " <>
+                   "(SELECTOR_FIRST((v), (time))['value']) AS sf " <>
+                   "FROM m GROUP BY (host) ORDER BY (SUM(v)) DESC",
+                 database: "test_db"
+               )
+
+      assert {:error, %{status: 400, body: ungrouped_paren_agg_err}} =
+               Local.query_sql(
+                 conn,
+                 "SELECT (count(*)), host FROM m",
+                 database: "test_db"
+               )
+
+      assert ungrouped_paren_agg_err =~
+               "currently only \"count(Int64(1))\" appears in the SELECT clause"
     end
   end
 end

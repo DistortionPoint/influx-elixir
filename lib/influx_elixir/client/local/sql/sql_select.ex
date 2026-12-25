@@ -96,8 +96,9 @@ defmodule InfluxElixir.Client.Local.SQLSelect do
   @aggregate_call ~r/(?i)(?<![\w$."])(?:#{@aggregate_alternation})\s*\(/u
   @influxql_call ~r/(?i)(?<![\w$."])(?:#{Enum.join(Map.keys(@influxql_only_functions), "|")})\s*\(/u
 
-  # A column name: a word, or a quoted identifier.
-  @name ~S<([\p{L}\p{N}_]+|"(?:[^"]|"")*")>
+  # A column name: a word, or a quoted identifier, optionally wrapped in parentheses.
+  @bare_name ~S<(?:[\p{L}\p{N}_]+|"(?:[^"]|"")*")>
+  @name ~s<((?:\\(+\\s*#{@bare_name}(?:\\s*\\))+|#{@bare_name}))>
 
   # selector_first|last|min|max(field, time)[['value'|'time']]
   @selector_pattern ~r/(?i)^\s*SELECTOR_(FIRST|LAST|MIN|MAX)\s*\(\s*#{@name}\s*,\s*#{@name}\s*\)\s*(?:\[\s*'(value|time)'\s*\])?\s*$/u
@@ -105,7 +106,7 @@ defmodule InfluxElixir.Client.Local.SQLSelect do
   # first_value(field ORDER BY col [ASC|DESC])  (and last_value).
   # The ORDER BY group is optional in the grammar so a missing one can be
   # reported specifically instead of as a generic parse failure.
-  @ordered_agg_pattern ~r/(?i)^\s*(?<func>FIRST_VALUE|LAST_VALUE)\s*\(\s*(?<field>[\p{L}\p{N}_]+|"(?:[^"]|"")*")\s*(?:ORDER\s+BY\s+(?<ordering>[\p{L}\p{N}_]+|"(?:[^"]|"")*")(?:\s+(?<direction>ASC|DESC))?\s*)?\)\s*$/u
+  @ordered_agg_pattern ~r/(?i)^\s*(?<func>FIRST_VALUE|LAST_VALUE)\s*\(\s*(?<field>(?:\(+\s*#{@bare_name}(?:\s*\))+|#{@bare_name}))\s*(?:ORDER\s+BY\s+(?<ordering>(?:\(+\s*#{@bare_name}(?:\s*\))+|#{@bare_name}))(?:\s+(?<direction>ASC|DESC))?\s*)?\)\s*$/u
 
   @doc """
   Whether a text selects an aggregate or groups: a `DATE_BIN`, a `GROUP BY`
@@ -180,6 +181,7 @@ defmodule InfluxElixir.Client.Local.SQLSelect do
     if String.valid?(col) do
       masked = SQLMask.mask(col)
       {body, alias_name} = split_alias(col)
+      body = SQLLiteral.unparenthesize(body)
 
       cond do
         String.match?(masked, ~r/(?i)(?<![\w$."])DATE_BIN\s*\(/u) ->
@@ -200,8 +202,8 @@ defmodule InfluxElixir.Client.Local.SQLSelect do
         constant = constant(body) ->
           parse_constant_column(col, constant, alias_name)
 
-        SQLLiteral.name_token?(SQLLiteral.unparenthesize(body)) ->
-          parse_grouping_column(SQLLiteral.unparenthesize(body), alias_name)
+        SQLLiteral.name_token?(body) ->
+          parse_grouping_column(body, alias_name)
 
         true ->
           {:error, SQLError.refusal("unsupported column expression: #{col}")}
@@ -487,6 +489,9 @@ defmodule InfluxElixir.Client.Local.SQLSelect do
           binary() | nil
         ) :: {:ok, column()} | {:error, term()}
   defp ordered_aggregate(col, {func, field, ordering, direction}, alias_name, qualifier) do
+    field = SQLLiteral.unparenthesize(field)
+    ordering = SQLLiteral.unparenthesize(ordering)
+
     if SQLLiteral.column_token?(field) and SQLLiteral.column_token?(ordering) do
       {field, ordering} = {name(field), name(ordering)}
 
@@ -750,31 +755,33 @@ defmodule InfluxElixir.Client.Local.SQLSelect do
   @spec parse_selector_column(binary(), binary(), binary() | nil, binary() | nil) ::
           {:ok, column()} | {:error, term()}
   defp parse_selector_column(col, body, alias_name, qualifier) do
-    case Regex.run(@selector_pattern, body) do
-      [_full, kind, field, ordering | access] ->
-        selector = selector_kind(kind)
-        access = List.first(access, "")
-        literal = literal_type(ordering)
-        constant = literal_type(field)
-        {field, ordering} = {name(field), name(ordering)}
+    with [_full, kind, field, ordering | access] <- Regex.run(@selector_pattern, body),
+         field = SQLLiteral.unparenthesize(field),
+         ordering = SQLLiteral.unparenthesize(ordering),
+         true <- SQLLiteral.name_token?(field) and SQLLiteral.name_token?(ordering) do
+      selector = selector_kind(kind)
+      access = List.first(access, "")
+      literal = literal_type(ordering)
+      constant = literal_type(field)
+      {field, ordering} = {name(field), name(ordering)}
 
-        # A constant argument is the planner's error or the double's refusal (see
-        # `selector_error/1`), found once the columns are: the column reads as `time` until
-        # then. The engine names it as the constant it is, which tells it from `time`.
-        shown = {{field, constant}, {ordering, literal}}
+      # A constant argument is the planner's error or the double's refusal (see
+      # `selector_error/1`), found once the columns are: the column reads as `time` until
+      # then. The engine names it as the constant it is, which tells it from `time`.
+      shown = {{field, constant}, {ordering, literal}}
 
-        {field, ordering} =
-          {if(constant, do: "time", else: field), if(literal, do: "time", else: ordering)}
+      {field, ordering} =
+        {if(constant, do: "time", else: field), if(literal, do: "time", else: ordering)}
 
-        with {:ok, output} <-
-               output_name(col, alias_name, fn ->
-                 selector_name(kind, shown, access, qualifier)
-               end) do
-          # Without a subscript the engine returns the whole struct.
-          kind = selector_access(access)
-          {:ok, {:selector, selector, field, ordering, kind, output}}
-        end
-
+      with {:ok, output} <-
+             output_name(col, alias_name, fn ->
+               selector_name(kind, shown, access, qualifier)
+             end) do
+        # Without a subscript the engine returns the whole struct.
+        kind = selector_access(access)
+        {:ok, {:selector, selector, field, ordering, kind, output}}
+      end
+    else
       _no_match ->
         {:error,
          SQLError.refusal(
@@ -832,6 +839,8 @@ defmodule InfluxElixir.Client.Local.SQLSelect do
     |> Regex.scan(masked, return: :index)
     |> Enum.find_value(fn spans ->
       [call, selector, field, ordering] = Enum.map(spans, &SQLMask.cut(columns, &1))
+      field = SQLLiteral.unparenthesize(field)
+      ordering = SQLLiteral.unparenthesize(ordering)
 
       cond do
         type = literal_type(ordering) ->

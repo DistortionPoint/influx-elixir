@@ -61,21 +61,22 @@ defmodule InfluxElixir.Client.Local.SQLAggExpr do
   # is more than a name: an aggregate in an expression, or an expression.
   @spec expression?(binary()) :: boolean()
   defp expression?(body) do
-    masked = SQLMask.mask(body)
+    unwrapped = SQLLiteral.unparenthesize(body)
+    masked = SQLMask.mask(unwrapped)
 
     cond do
       Regex.match?(~r/(?i)(?<![\w$."])DATE_BIN\s*\(/u, masked) -> false
-      SQLSelect.influxql_call?(body) -> false
-      SQLSelect.constant(body) -> false
-      true -> expression_shape?(body)
+      SQLSelect.influxql_call?(unwrapped) -> false
+      SQLSelect.constant(unwrapped) -> false
+      true -> expression_shape?(unwrapped)
     end
   end
 
   @spec expression_shape?(binary()) :: boolean()
-  defp expression_shape?(body) do
-    case SQLSelect.aggregate_spans(body) do
-      [] -> not SQLLiteral.name_token?(SQLLiteral.unparenthesize(body))
-      [{0, length}] -> length != byte_size(body)
+  defp expression_shape?(unwrapped) do
+    case SQLSelect.aggregate_spans(unwrapped) do
+      [] -> not SQLLiteral.name_token?(unwrapped)
+      [{0, length}] -> length != byte_size(unwrapped)
       _several -> true
     end
   end

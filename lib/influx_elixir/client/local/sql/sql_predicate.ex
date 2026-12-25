@@ -555,6 +555,23 @@ defmodule InfluxElixir.Client.Local.SQLPredicate do
   }
 
   @top_comparison_scan ~r/(?<![\w$."])(CASE|END)(?![\w$])|>=|<=|!=|<>|>|<|=/iu
+  @case_when ~r/\A\s+(?:WHEN(?![\w$])|(?<op>.+?)\s+WHEN(?![\w$]))(?=.*(?<![\w$."])END(?![\w$]))/isu
+  @not_case_operand ~r/[=<>!~]|(?<![\w$."])(?:AND|OR|NOT|IS|IN|BETWEEN|I?LIKE|CASE|END)(?![\w$])/iu
+
+  @doc """
+  Whether `rest` (the text immediately following a `CASE` token) opens a `CASE ... WHEN ... END`
+  expression rather than a column reference or function call named `case`.
+  """
+  @spec opens_case?(binary()) :: boolean()
+  def opens_case?(rest) do
+    masked = SQLMask.mask(rest)
+
+    case Regex.named_captures(@case_when, masked) do
+      %{"op" => ""} -> true
+      %{"op" => op} -> not Regex.match?(@not_case_operand, op)
+      nil -> false
+    end
+  end
 
   @spec parse_binary_where_clause(binary()) ::
           {:ok, clause() | :always | :never} | {:error, map()}
@@ -583,8 +600,10 @@ defmodule InfluxElixir.Client.Local.SQLPredicate do
     @top_comparison_scan
     |> Regex.scan(masked, return: :index)
     |> Enum.reduce_while(0, fn [{start, length} | _groups], cases ->
+      rest = binary_part(masked, start + length, byte_size(masked) - start - length)
+
       case masked |> binary_part(start, length) |> String.upcase() do
-        "CASE" -> {:cont, cases + 1}
+        "CASE" -> {:cont, if(opens_case?(rest), do: cases + 1, else: cases)}
         "END" -> {:cont, max(cases - 1, 0)}
         _op when cases == 0 -> {:halt, [{start, length}]}
         _op -> {:cont, cases}
@@ -592,7 +611,8 @@ defmodule InfluxElixir.Client.Local.SQLPredicate do
     end)
     |> case do
       [{_start, _length}] = match -> match
-      _cases -> Regex.run(~r/>=|<=|!=|<>|>|<|=/u, masked, return: :index)
+      0 -> nil
+      _unclosed_case -> Regex.run(~r/>=|<=|!=|<>|>|<|=/u, masked, return: :index)
     end
   end
 

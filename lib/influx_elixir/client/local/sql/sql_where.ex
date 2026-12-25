@@ -115,7 +115,15 @@ defmodule InfluxElixir.Client.Local.SQLWhere do
   # `BETWEEN a AND b`) stay inside its text; string literals are opaque.
   @spec tokenize_where(binary()) :: {:ok, [where_token()]} | {:error, map()}
   defp tokenize_where(str) do
-    scan_where(str, %{buf: "", tail: "", depth: 0, between: false, distinct: false, tokens: []})
+    scan_where(str, %{
+      buf: "",
+      tail: "",
+      depth: 0,
+      case_depth: 0,
+      between: false,
+      distinct: false,
+      tokens: []
+    })
   end
 
   @spec scan_where(binary(), map()) :: {:ok, [where_token()]} | {:error, map()}
@@ -194,6 +202,10 @@ defmodule InfluxElixir.Client.Local.SQLWhere do
   defp scan_keyword("AND", rest, %{between: true} = state),
     do: scan_where(rest, %{append(state, "AND", rest) | between: false})
 
+  defp scan_keyword(word, rest, %{case_depth: case_depth} = state)
+       when case_depth > 0 and word in ["AND", "OR"],
+       do: scan_where(rest, append(state, word, rest))
+
   # The right side of `IS [NOT] DISTINCT FROM` takes whatever follows it at
   # its depth, `AND` and `OR` included (verified: `n IS DISTINCT FROM 4 AND b`
   # is `n IS DISTINCT FROM (4 AND b)`).
@@ -230,16 +242,42 @@ defmodule InfluxElixir.Client.Local.SQLWhere do
     # Only the end of a keyword at top level, with no word character following, can complete one
     # of them.
     if state.depth == 0 and closes_keyword?(text, rest) do
-      between = state.between or Regex.match?(~r/(?<![\p{L}\p{N}_.$])BETWEEN\s*$/iu, tail)
+      case_depth = next_case_depth(state.case_depth, tail, rest)
+      end_case? = case_depth < state.case_depth
+
+      between =
+        not end_case? and
+          (state.between or Regex.match?(~r/(?<![\p{L}\p{N}_.$])BETWEEN\s*$/iu, tail))
 
       distinct =
         (state.distinct and
            not Regex.match?(~r/(?<![\p{L}\p{N}_.$])(?:THEN|ELSE|END)\s*$/iu, tail)) or
           Regex.match?(~r/(?<![\p{L}\p{N}_.$])IS\s+(?:NOT\s+)?DISTINCT\s+FROM\s*$/iu, tail)
 
-      %{state | buf: buf, tail: tail, between: between, distinct: distinct}
+      %{
+        state
+        | buf: buf,
+          tail: tail,
+          case_depth: case_depth,
+          between: between,
+          distinct: distinct
+      }
     else
       %{state | buf: buf, tail: tail}
+    end
+  end
+
+  @spec next_case_depth(non_neg_integer(), binary(), binary()) :: non_neg_integer()
+  defp next_case_depth(case_depth, tail, rest) do
+    cond do
+      Regex.match?(~r/(?<![\p{L}\p{N}_.$])CASE\z/iu, tail) and SQLPredicate.opens_case?(rest) ->
+        case_depth + 1
+
+      case_depth > 0 and Regex.match?(~r/(?<![\p{L}\p{N}_.$])END\z/iu, tail) ->
+        case_depth - 1
+
+      true ->
+        case_depth
     end
   end
 
@@ -277,13 +315,14 @@ defmodule InfluxElixir.Client.Local.SQLWhere do
   defp flush_pred(state) do
     case String.trim(state.buf) do
       "" ->
-        %{state | buf: "", tail: "", between: false, distinct: false}
+        %{state | buf: "", tail: "", case_depth: 0, between: false, distinct: false}
 
       text ->
         %{
           state
           | buf: "",
             tail: "",
+            case_depth: 0,
             between: false,
             distinct: false,
             tokens: [{:pred, text} | state.tokens]

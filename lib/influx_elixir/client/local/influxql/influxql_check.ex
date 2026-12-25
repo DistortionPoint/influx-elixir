@@ -127,7 +127,7 @@ defmodule InfluxElixir.Client.Local.InfluxQLCheck do
   def clause_position?(masked, start) do
     before = InfluxQLLex.trim_both_blanks(binary_part(masked, 0, start))
 
-    before != "" and not (before =~ ~q/(?<![\w$.])WHERE\z/i) and
+    before != "" and not (before =~ ~q/(?<![\w$.])(?:WHERE|BY)\z/i) and
       completes_operand?(masked, 0, start)
   end
 

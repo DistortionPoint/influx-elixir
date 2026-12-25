@@ -277,7 +277,8 @@ defmodule InfluxElixir.Client.Local.SQLClauses do
   defp aggregate_term(target, items, direction) do
     if SQLSelect.aggregate_call?(target) do
       Enum.find_value(items, fn {expr, name} ->
-        if squeeze(expr) == squeeze(target), do: identifier_text(name) <> direction
+        if squeeze(unparenthesize(expr)) == squeeze(target),
+          do: identifier_text(name) <> direction
       end)
     end
   end

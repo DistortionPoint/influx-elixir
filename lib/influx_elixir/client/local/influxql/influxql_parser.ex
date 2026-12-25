@@ -498,7 +498,7 @@ defmodule InfluxElixir.Client.Local.InfluxQLParser do
                 ~S{(?:[A-Za-z_]\w*|"_*")\s*(?:=~|!~|!=|<>|<=|>=|=|<|>)\s*(?:'_*'|[-+]?\d+(?:\.\d+)?|/_*/)}
               )
   @after_condition InfluxElixir.Client.Local.InfluxQLBlankRegex.blank_pattern(
-                     ~S{(?<![\w$.])(?:(?:GROUP\s+BY|ORDER\s+BY|LIMIT|OFFSET|SLIMIT|SOFFSET)(?![\w$.])|fill\s*\()}
+                     ~S{(?<![\w$.])(?:(?:GROUP\s+BY|ORDER\s+BY|LIMIT|OFFSET|SLIMIT|SOFFSET)(?![\w$.])|(?:fill|tz)\s*\()}
                    )
 
   @spec check_blanks(binary()) :: :ok | {:error, binary()}
@@ -755,13 +755,20 @@ defmodule InfluxElixir.Client.Local.InfluxQLParser do
   defp clauses_error(whole, at, {masked_all, masked_rest}, rest) do
     case clause_error(whole, at, {masked_all, masked_rest}, rest) do
       {pos, {:error, :unread_order}} = unread ->
-        if Regex.match?(~q/(?<![\w$.])fill\s*\(/i, masked_rest),
+        if loose_fill_clause?(masked_rest),
           do: InfluxQLCheck.refuse(pos, "unsupported InfluxQL (fill() outside GROUP BY)"),
           else: unread
 
       error ->
         error
     end
+  end
+
+  @spec loose_fill_clause?(binary()) :: boolean()
+  defp loose_fill_clause?(masked_rest) do
+    ~q/(?<![\w$.])fill\s*\(/i
+    |> Regex.scan(masked_rest, return: :index)
+    |> Enum.any?(fn [{from, _size}] -> InfluxQLCheck.fill_clause_position?(masked_rest, from) end)
   end
 
   # The first clause the engine's parser stops at: each clause keyword in turn is
@@ -846,11 +853,7 @@ defmodule InfluxElixir.Client.Local.InfluxQLParser do
     rest = binary_part(masked_rest, from, byte_size(masked_rest) - from)
 
     if String.downcase(binary_part(rest, 0, 2)) == "tz" do
-      before = InfluxQLLex.trim_trailing_blanks(binary_part(masked_rest, 0, from))
-
-      before =~ ~q/[\w'")]\z/ and
-        not (before =~ ~q/(?<![\w$.])(?:WHERE|BY|AND|OR)\z/i) and
-        not (before =~ InfluxQLText.open_operand())
+      InfluxQLCheck.fill_clause_position?(masked_rest, from)
     else
       true
     end
