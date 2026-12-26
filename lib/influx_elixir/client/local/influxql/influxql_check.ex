@@ -422,9 +422,9 @@ defmodule InfluxElixir.Client.Local.InfluxQLCheck do
 
     cond do
       text =~ ~q/^ORDER\s+BY/i -> check_order(text, start, whole)
-      text =~ ~q/^(?:S?LIMIT|S?OFFSET)(?![\w])/i -> check_count(text, start, whole)
-      text =~ ~q/^GROUP(?![\w])/i -> check_group_keyword(text, start, whole)
-      text =~ ~q/^ORDER(?![\w])/i -> fail(:nom, start, whole)
+      text =~ ~q/^(?:S?LIMIT|S?OFFSET)(?![\w$.])/i -> check_count(text, start, whole)
+      text =~ ~q/^GROUP(?![\w$.])/i -> check_group_keyword(text, start, whole)
+      text =~ ~q/^ORDER(?![\w$.])/i -> fail(:nom, start, whole)
       text =~ ~q/^tz\s*\(/i -> check_tz_clause(text, start, whole)
       true -> unread()
     end
@@ -497,7 +497,7 @@ defmodule InfluxElixir.Client.Local.InfluxQLCheck do
       text == "" ->
         nil
 
-      text =~ ~q/^(?:ORDER|S?LIMIT|S?OFFSET)(?![\w])/i ->
+      text =~ ~q/^(?:ORDER|S?LIMIT|S?OFFSET)(?![\w$.])/i ->
         check_swallowed(whole, at, masked_rest, {from})
 
       text =~ ~q/^tz\s*\(/i ->
@@ -589,7 +589,7 @@ defmodule InfluxElixir.Client.Local.InfluxQLCheck do
       text =~ ~q/^GROUP\s+BY\s+$/i ->
         fail(:group, start + byte_size(text), whole)
 
-      text =~ ~q/^GROUP\s+BY(?![\w])/i ->
+      text =~ ~q/^GROUP\s+BY(?![\w$.])/i ->
         unread()
 
       true ->

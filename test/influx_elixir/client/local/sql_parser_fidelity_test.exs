@@ -2825,6 +2825,55 @@ defmodule InfluxElixir.Client.Local.SQLParserFidelityTest do
                  "DELETE FROM m AS 'a' WHERE a.host = 'a'",
                  database: "test_db"
                )
+
+      assert {:ok, [%{"v" => 20}]} =
+               Local.query_sql(
+                 conn,
+                 "SELECT a.v FROM \"m\"'a' WHERE a.host = 'a' AND a.v IS NOT NULL",
+                 database: "test_db"
+               )
+
+      assert {:ok, [%{"c" => 9}]} =
+               Local.query_sql(
+                 conn,
+                 "SELECT count(*) AS c FROM (m)'a',\"m\"'b'",
+                 database: "test_db"
+               )
+
+      assert {:error,
+              %{status: 400, body: "Error during planning: DDL not supported: CreateMemoryTable"}} =
+               Local.query_sql(
+                 conn,
+                 "SELECT(v)INTO\"t\"FROM m",
+                 database: "test_db"
+               )
+
+      assert {:ok, [%{"b" => %DateTime{}, "cd" => 1}, %{"b" => %DateTime{}, "cd" => 2}]} =
+               Local.query_sql(
+                 conn,
+                 "SELECT DATE_BIN((INTERVAL '1 hour'), (time)) AS b, " <>
+                   "COUNT(DISTINCT (host)) AS cd " <>
+                   "FROM m GROUP BY DATE_BIN((INTERVAL '1 hour'), (time))",
+                 database: "test_db"
+               )
+
+      assert {:error, %{status: 400, body: group_by_dot_err}} =
+               Local.query_influxql(
+                 conn,
+                 "SELECT v FROM m WHERE v = 1 GROUP BY.x",
+                 database: "test_db"
+               )
+
+      assert group_by_dot_err =~ "invalid GROUP BY clause, expected BY at pos 34"
+
+      assert {:error, %{status: 400, body: group_by_order_dot_err}} =
+               Local.query_influxql(
+                 conn,
+                 "SELECT count(v) FROM m GROUP BY host ORDER.x",
+                 database: "test_db"
+               )
+
+      assert group_by_order_dot_err =~ "Parsing Error: Nom(\"ORDER.x\", Tag)"
     end
   end
 end

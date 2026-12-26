@@ -450,7 +450,7 @@ defmodule InfluxElixir.Client.Local.SQLRewrite do
 
   defp from_lists([{:symbol, ","} | rest], depth, selects, [depth | _more] = depths, acc),
     do:
-      from_lists(unparenthesized(rest), depth, selects, depths, [
+      from_lists(pad_space(unparenthesized(rest)), depth, selects, depths, [
         {:word, "CROSS JOIN"},
         {:space, " "} | acc
       ])
@@ -507,9 +507,14 @@ defmodule InfluxElixir.Client.Local.SQLRewrite do
     end
   end
 
+  @spec pad_space([token()]) :: [token()]
+  defp pad_space([{:space, _text} | _rest] = tokens), do: tokens
+  defp pad_space(tokens), do: [{:space, " "} | tokens]
+
   @spec pad_after_name([token()]) :: [token()]
-  defp pad_after_name([{kind, _text} | _rest] = tokens) when kind in [:word, :quoted],
-    do: [{:space, " "} | tokens]
+  defp pad_after_name([{kind, _text} | _rest] = tokens)
+       when kind in [:word, :quoted, :string],
+       do: [{:space, " "} | tokens]
 
   defp pad_after_name(tokens), do: tokens
 

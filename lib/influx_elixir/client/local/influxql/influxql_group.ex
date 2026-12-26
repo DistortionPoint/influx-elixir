@@ -54,7 +54,7 @@ defmodule InfluxElixir.Client.Local.InfluxQLGroup do
           optional(:rewrite_error) => binary() | nil
         }
 
-  @after_clause ~q/^(?:ORDER|LIMIT|OFFSET|SLIMIT|SOFFSET)(?![\w])|^tz\s*\(/i
+  @after_clause ~q/^(?:ORDER|LIMIT|OFFSET|SLIMIT|SOFFSET)(?![\w$.])|^tz\s*\(/i
 
   @doc """
   Reads the `GROUP BY` clause (and the `fill()` after it) of `masked_rest`, the
@@ -69,9 +69,7 @@ defmodule InfluxElixir.Client.Local.InfluxQLGroup do
   @spec extract(binary(), non_neg_integer(), binary()) ::
           {:none | {:ok, t()} | {:error, term()}, binary(), binary()}
   def extract(whole, at, masked_rest) do
-    with [{from, length}] <-
-           Regex.run(~q/(?<![\w$.])GROUP\s+BY(?![\w])/i, masked_rest, return: :index),
-         true <- plain_before?(binary_part(masked_rest, 0, from)),
+    with [{from, length}] <- find_group_by(masked_rest),
          text = binary_part(whole, at, byte_size(masked_rest)),
          start = from + length,
          false <- blank?(text, start) do
@@ -86,6 +84,15 @@ defmodule InfluxElixir.Client.Local.InfluxQLGroup do
     else
       _not_a_clause -> {:none, masked_rest, binary_part(whole, at, byte_size(masked_rest))}
     end
+  end
+
+  @spec find_group_by(binary()) :: [{non_neg_integer(), non_neg_integer()}] | nil
+  defp find_group_by(masked_rest) do
+    ~q/(?<![\w$.])GROUP\s+BY(?![\w$.])/i
+    |> Regex.scan(masked_rest, return: :index)
+    |> Enum.find(fn [{from, _length}] ->
+      plain_before?(binary_part(masked_rest, 0, from))
+    end)
   end
 
   # What stands before `GROUP BY`: nothing, or a `WHERE` the keyword cannot be

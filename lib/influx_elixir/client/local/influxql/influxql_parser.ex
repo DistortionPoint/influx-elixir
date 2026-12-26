@@ -863,7 +863,7 @@ defmodule InfluxElixir.Client.Local.InfluxQLParser do
   # parser could read is left over from where the first clause that is out of its place starts.
   @spec out_of_order(binary(), non_neg_integer(), binary()) :: InfluxQLCheck.positioned()
   defp out_of_order(whole, at, masked_rest) do
-    ~q/(?<![\w$.])(WHERE|GROUP\s+BY|fill\s*\(|ORDER\s+BY|LIMIT|OFFSET|SLIMIT|SOFFSET|TZ\s*\()/i
+    ~q/(?<![\w$.])((?:WHERE|GROUP\s+BY|ORDER\s+BY|LIMIT|OFFSET|SLIMIT|SOFFSET)(?![\w$.])|(?:fill|TZ)\s*\()/i
     |> Regex.scan(masked_rest, return: :index, capture: :all_but_first)
     |> Enum.reduce_while({-1, nil, []}, fn [{from, size}], {highest, last_from, tzs} ->
       word = masked_rest |> binary_part(from, size) |> String.downcase() |> clause_word()

@@ -134,7 +134,7 @@ defmodule InfluxElixir.Client.Local.SQLIdentifiers do
 
   @spec after_quote_space(binary()) :: binary()
   defp after_quote_space(<<c::utf8, _rest::binary>>),
-    do: if(word_char?(c) or c in [?$, ?"], do: " ", else: "")
+    do: if(word_char?(c) or c in [?$, ?", ?'], do: " ", else: "")
 
   defp after_quote_space(_rest), do: ""
 

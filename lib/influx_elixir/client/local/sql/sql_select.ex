@@ -560,11 +560,20 @@ defmodule InfluxElixir.Client.Local.SQLSelect do
     unwrapped = text |> String.trim() |> SQLLiteral.unparenthesize()
 
     case Regex.run(
-           ~r/(?i)^\s*DATE_BIN\s*\(\s*INTERVAL\s*'([^']+)'\s*,\s*(.+?)\s*\)\s*$/u,
+           ~r/(?i)^\s*DATE_BIN\s*\(\s*((?:\(\s*)*INTERVAL\s*'[^']+'(?:\s*\))*)\s*,\s*(.+?)\s*\)\s*$/u,
            unwrapped
          ) do
-      [_full, interval, time_arg] ->
-        if SQLLiteral.plain_column(time_arg) == "time", do: interval
+      [_full, interval_arg, time_arg] ->
+        with [_all, interval] <-
+               Regex.run(
+                 ~r/(?i)^\s*INTERVAL\s*'([^']+)'\s*$/u,
+                 SQLLiteral.unparenthesize(interval_arg)
+               ),
+             "time" <- SQLLiteral.plain_column(time_arg) do
+          interval
+        else
+          _no_match -> nil
+        end
 
       nil ->
         nil
@@ -632,10 +641,12 @@ defmodule InfluxElixir.Client.Local.SQLSelect do
   @spec distinct_column(binary(), binary(), binary(), binary() | nil, binary() | nil) ::
           {:ok, column()} | {:error, term()}
   defp distinct_column(col, "count", word, alias_name, qualifier) do
+    unwrapped = SQLLiteral.unparenthesize(word)
+
     case plus_expression(word) do
       {:ok, {:field, _name} = expr} ->
-        if SQLLiteral.name_token?(word),
-          do: count_distinct_field(col, word, alias_name, qualifier),
+        if SQLLiteral.name_token?(unwrapped),
+          do: count_distinct_field(col, unwrapped, alias_name, qualifier),
           else: distinct_expression(col, :count_distinct, expr, alias_name, qualifier)
 
       {:ok, expr} ->
