@@ -2772,6 +2772,59 @@ defmodule InfluxElixir.Client.Local.SQLParserFidelityTest do
 
       assert ungrouped_paren_agg_err =~
                "currently only \"count(Int64(1))\" appears in the SELECT clause"
+
+      assert {:ok, [%{"val" => 20}]} =
+               Local.query_sql(
+                 conn,
+                 "SELECT a.v AS 'val' FROM m AS 'a' WHERE a.host = 'a' AND a.v IS NOT NULL",
+                 database: "test_db"
+               )
+
+      assert {:error,
+              %{status: 400, body: "Error during planning: Inserts with an alias not supported"}} =
+               Local.execute_sql(
+                 conn,
+                 "INSERT INTO m VALUES (1) AS 'a'",
+                 database: "test_db"
+               )
+
+      assert {:error,
+              %{
+                status: 400,
+                body: "Error during planning: Insert-returning clause not supported"
+              }} =
+               Local.execute_sql(
+                 conn,
+                 "INSERT INTO m VALUES (1) AS 'a' RETURNING *",
+                 database: "test_db"
+               )
+
+      assert {:error, %{status: 400, body: show_where_plus_limit_err}} =
+               Local.query_influxql(
+                 conn,
+                 "SHOW MEASUREMENTS WHERE v = 1 + limit",
+                 database: "test_db"
+               )
+
+      assert show_where_plus_limit_err =~ "Parsing Failure: Nom(\"limit\", Char)"
+
+      {:ok, ent_conn} = Local.start(profile: :v3_enterprise, databases: ["test_db"])
+
+      on_exit(fn -> Local.stop(ent_conn) end)
+
+      assert {:ok, :written} =
+               Local.write(
+                 ent_conn,
+                 "m,host=a v=1i 1704067200000000000\nm,host=b v=2i 1704067201000000000",
+                 database: "test_db"
+               )
+
+      assert {:ok, %{"rows_affected" => 1}} =
+               Local.execute_sql(
+                 ent_conn,
+                 "DELETE FROM m AS 'a' WHERE a.host = 'a'",
+                 database: "test_db"
+               )
     end
   end
 end

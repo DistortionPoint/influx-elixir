@@ -579,10 +579,12 @@ defmodule InfluxElixir.Client.Local.SQLSyntax do
   defp update_alias([{:word, _p, "SET", _l, _c} | _rest] = tokens), do: tokens
 
   defp update_alias([{:word, _p, "AS", _l, _c}, {kind, _q, _u, _l2, _c2} | rest])
-       when kind in [:word, :quoted],
+       when kind in [:word, :quoted, :string],
        do: rest
 
-  defp update_alias([{kind, _p, _u, _l, _c} | rest]) when kind in [:word, :quoted], do: rest
+  defp update_alias([{kind, _p, _u, _l, _c} | rest]) when kind in [:word, :quoted, :string],
+    do: rest
+
   defp update_alias(tokens), do: tokens
 
   defp update_set([{:word, _p, "SET", _l, _c} | rest]), do: assignments(rest)

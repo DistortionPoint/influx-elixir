@@ -220,7 +220,10 @@ defmodule InfluxElixir.Client.Local.SQLSelect do
   """
   @spec split_alias(binary()) :: {binary(), binary() | nil}
   def split_alias(item) do
-    case SQLMask.run(~r/^(.+?)(?<=\S)\s+AS\s+([\p{L}\p{N}_]+|"(?:[^"]|"")*")\s*$/isu, item) do
+    case SQLMask.run(
+           ~r/^(.+?)(?<=\S)\s+AS\s+([\p{L}\p{N}_]+|"(?:[^"]|"")*"|'(?:[^']|'')*')\s*$/isu,
+           item
+         ) do
       [_full, body, alias_text] -> {String.trim(body), name(alias_text)}
       nil -> implicit_alias(item)
     end

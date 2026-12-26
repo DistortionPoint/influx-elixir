@@ -321,7 +321,7 @@ defmodule InfluxElixir.Client.Local.SQLDmlInsert do
     do: {:error, SQLError.planning("Insert-returning clause not supported")}
 
   defp returning([{:word, _p, "AS", _l, _c}, {kind, _p2, _u, _l2, _c2} | rest])
-       when kind in [:word, :quoted] do
+       when kind in [:word, :quoted, :string] do
     case rest do
       [{:word, _p3, "RETURNING", _l3, _c3} | _more] ->
         {:error, SQLError.planning("Insert-returning clause not supported")}

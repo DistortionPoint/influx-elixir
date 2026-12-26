@@ -75,9 +75,15 @@ defmodule InfluxElixir.Client.Local.SQLLiteral do
   @spec unescape_identifier(binary()) :: binary()
   def unescape_identifier(body), do: String.replace(body, ~s(""), ~s("))
 
-  @doc "The name a text holds: a `\"...\"` identifier unwrapped, any other text as it is."
+  @doc "The name a text holds: a `\"...\"` identifier or `'...'` alias unwrapped, any other text as it is."
   @spec unquoted(binary()) :: binary()
-  def unquoted(text), do: if(identifier?(text), do: identifier_name(text), else: text)
+  def unquoted(text) do
+    cond do
+      identifier?(text) -> identifier_name(text)
+      string?(text) -> body(text)
+      true -> text
+    end
+  end
 
   @doc """
   Strips balanced outer parentheses from `item` (`(n)` and `((n))` become `n`),

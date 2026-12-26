@@ -45,7 +45,7 @@ defmodule InfluxElixir.Client.Local.InfluxQLShowCondition do
     @cond_end
     |> Regex.scan(tail, return: :index)
     |> Enum.find_value(ctx.size, fn [{at, _size}] ->
-      if binary_part(tail, at, 1) == ";" or not fill_at?(tail, at) or
+      if binary_part(tail, at, 1) == ";" or (at == 0 and not fill_at?(tail, 0)) or
            InfluxQLCheck.clause_position?(tail, at),
          do: from + at
     end)
