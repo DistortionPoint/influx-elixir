@@ -288,7 +288,7 @@ defmodule InfluxElixir.Client.Local.SQLContradict do
   @spec fold_key(term()) :: term()
   defp fold_key({:expr, expr}), do: fold_key(expr)
   defp fold_key({:cast, inner, _type}), do: fold_key(inner)
-  defp fold_key({:field, name}) when is_binary(name), do: name
+  defp fold_key({kind, name}) when kind in [:field, :uint_col] and is_binary(name), do: name
   defp fold_key(name) when is_binary(name), do: name
   defp fold_key(other), do: {:expr, other}
 
@@ -557,7 +557,10 @@ defmodule InfluxElixir.Client.Local.SQLContradict do
            true <- class(operand, types) in [:i64, :u64],
            true <- Enum.any?(List.wrap(rest), &is_float/1) do
         length(clauses) >= 3 and
-          Enum.count(clauses, &(elem(&1, 0) in [:eq, :in] and elem(&1, 1) == operand)) >= 2
+          Enum.count(
+            clauses,
+            &(elem(&1, 0) in [:eq, :in] and same_operand?(elem(&1, 1), operand))
+          ) >= 2
       else
         _other -> false
       end
@@ -691,7 +694,9 @@ defmodule InfluxElixir.Client.Local.SQLContradict do
 
   # A column is the same operand however it is written (`n`, `m.n`).
   @spec operand_key(operand()) :: term()
-  defp operand_key({:expr, {:field, name}}) when is_binary(name), do: name
+  defp operand_key({:expr, {kind, name}}) when kind in [:field, :uint_col] and is_binary(name),
+    do: name
+
   defp operand_key(column), do: column
 
   # ---------------------------------------------------------------------------

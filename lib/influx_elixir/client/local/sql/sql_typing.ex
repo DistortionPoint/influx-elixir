@@ -34,7 +34,7 @@ defmodule InfluxElixir.Client.Local.SQLTyping do
         group_by_columns: groups(query.group_by_columns, unsigned?),
         where: where,
         where_tree: SQLWhere.sync_tree(query.where_tree, where),
-        order_by: order_by(query.order_by, unsigned?)
+        order_by: order_by(query.order_by, order_unsigned(query.projection_columns, unsigned?))
     }
   end
 
@@ -77,6 +77,22 @@ defmodule InfluxElixir.Client.Local.SQLTyping do
   @spec order_by(SQLParser.order_by(), unsigned()) :: SQLParser.order_by()
   defp order_by(terms, unsigned?),
     do: Enum.map(terms, fn {term, direction} -> {operand(term, unsigned?), direction} end)
+
+  # In `ORDER BY`, a select item's output name stands for that item rather than a table column
+  # of the same name (see `SQLClauses.output_items/2`): an alias of a plain column is unsigned
+  # when its source column is, and an alias of an expression is replaced by that expression.
+  @spec order_unsigned([SQLParser.projection()] | nil, unsigned()) :: unsigned()
+  defp order_unsigned(nil, unsigned?), do: unsigned?
+
+  defp order_unsigned(projection, unsigned?) do
+    fn name ->
+      case List.keyfind(projection, name, 1) do
+        {source, ^name} when is_binary(source) -> unsigned?.(source)
+        {_expr, ^name} -> false
+        nil -> unsigned?.(name)
+      end
+    end
+  end
 
   defp groups(nil, _unsigned?), do: nil
   defp groups(items, unsigned?), do: Enum.map(items, &operand(&1, unsigned?))

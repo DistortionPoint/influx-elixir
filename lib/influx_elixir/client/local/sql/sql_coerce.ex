@@ -10,6 +10,7 @@ defmodule InfluxElixir.Client.Local.SQLCoerce do
   # does. See `InfluxElixir.Client.Local.SQLExprType.common/2`.
 
   alias InfluxElixir.Client.Local.{
+    SQLClauses,
     SQLCommonType,
     SQLExpr,
     SQLExprType,
@@ -30,7 +31,12 @@ defmodule InfluxElixir.Client.Local.SQLCoerce do
           SQLParser.parsed_query()
   def apply(%{} = query, points, unsigned?)
       when is_list(points) and is_function(unsigned?, 1) do
-    exprs = SQLSelect.expressions(query)
+    exprs =
+      SQLSelect.expressions(query) ++
+        for(
+          expr <- SQLSelect.ordered_exprs(query),
+          do: SQLClauses.output_items(expr, query.projection_columns)
+        )
 
     if Enum.any?(exprs, &SQLExpr.any?(&1, fn node -> coerced?(node) end)) do
       names =
@@ -96,10 +102,30 @@ defmodule InfluxElixir.Client.Local.SQLCoerce do
                   end)
             },
         group_by_columns: coerce_filter(query.group_by_columns, types),
-        order_by: coerce_filter(query.order_by, types),
+        order_by: coerce_filter(query.order_by, order_types(query.projection_columns, types)),
         where: coerce_filter(query.where, types),
         where_tree: coerce_filter(query.where_tree, types)
     }
+  end
+
+  @spec order_types([SQLParser.projection()] | nil, %{binary() => binary()}) ::
+          %{binary() => binary()}
+  defp order_types(nil, types), do: types
+
+  defp order_types(projection, types) do
+    Enum.reduce(projection, types, fn
+      {source, output}, acc when is_binary(source) ->
+        case Map.get(types, source) do
+          nil -> Map.delete(acc, output)
+          type -> Map.put(acc, output, type)
+        end
+
+      {expr, output}, acc ->
+        case SQLExprType.known_type(expr, types) do
+          type when is_binary(type) -> Map.put(acc, output, type)
+          _unknown_or_mixed -> Map.delete(acc, output)
+        end
+    end)
   end
 
   @spec coerce(SQLExpr.t(), %{binary() => binary()}) :: SQLExpr.t()

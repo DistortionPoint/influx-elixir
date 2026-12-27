@@ -49,12 +49,12 @@ defmodule InfluxElixir.Client.Local.SQLClauses do
   projected items.
   """
   @spec output_items(SQLExpr.t(), [{binary() | SQLExpr.t(), binary()}] | nil) :: SQLExpr.t()
-  def output_items({:field, name} = field, projection)
-      when is_binary(name) and is_list(projection) do
+  def output_items({kind, name} = column, projection)
+      when kind in [:field, :uint_col] and is_binary(name) and is_list(projection) do
     case List.keyfind(projection, name, 1) do
-      {source, ^name} when is_binary(source) -> {:field, source}
+      {source, ^name} when is_binary(source) -> {kind, source}
       {expr, ^name} -> expr
-      nil -> field
+      nil -> column
     end
   end
 

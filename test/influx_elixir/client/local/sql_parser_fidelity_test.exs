@@ -2923,6 +2923,66 @@ defmodule InfluxElixir.Client.Local.SQLParserFidelityTest do
 
       assert atan2_neg_time_err =~
                "Error during planning: Cannot coerce arithmetic expression Int64 * Timestamp(ns) to valid types"
+
+      assert {:ok, :written} =
+               Local.write(
+                 conn,
+                 "u_ord,host=a u=5u,i=10i,s=\"alpha\",b=true 1000\n" <>
+                   "u_ord,host=b u=1u,i=20i,s=\"beta\",b=false 2000",
+                 database: "test_db",
+                 precision: :nanosecond
+               )
+
+      assert {:error, %{status: 400, body: order_neg_u_alias_err}} =
+               Local.query_sql(
+                 conn,
+                 "SELECT u AS j FROM u_ord ORDER BY -j",
+                 database: "test_db"
+               )
+
+      assert order_neg_u_alias_err =~
+               "Error during planning: Negation only supports numeric, interval and timestamp types"
+
+      assert {:ok, [%{"j" => 5, "i" => 10}, %{"j" => 1, "i" => 20}]} =
+               Local.query_sql(
+                 conn,
+                 "SELECT u AS j, i FROM u_ord ORDER BY CASE WHEN j / 2 > 2.2 THEN 1 ELSE 2 END",
+                 database: "test_db"
+               )
+
+      assert {:error, %{status: 400, body: order_shadow_u_err}} =
+               Local.query_sql(
+                 conn,
+                 "SELECT s AS u FROM u_ord ORDER BY u + 1",
+                 database: "test_db"
+               )
+
+      assert order_shadow_u_err =~
+               "Cannot coerce arithmetic expression Utf8 + Int64 to valid types"
+
+      assert {:ok, [%{"u" => 20}, %{"u" => 10}]} =
+               Local.query_sql(
+                 conn,
+                 "SELECT i AS u FROM u_ord ORDER BY -u",
+                 database: "test_db"
+               )
+
+      assert {:ok, [%{"j" => 20}, %{"j" => 10}]} =
+               Local.query_sql(
+                 conn,
+                 "SELECT i AS j FROM u_ord ORDER BY CASE WHEN b THEN j ELSE 15.5 END DESC",
+                 database: "test_db"
+               )
+
+      assert {:error, %{status: 400, body: u_fold_gap_err}} =
+               Local.query_sql(
+                 conn,
+                 "SELECT u FROM u_ord WHERE NOT (u IN (1) AND (u IN (2)) = true)",
+                 database: "test_db"
+               )
+
+      assert u_fold_gap_err =~
+               "two IN lists (or an IN and a NOT IN list) of one operand under a NOT or inside an expression"
     end
   end
 end
