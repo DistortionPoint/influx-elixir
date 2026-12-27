@@ -696,14 +696,18 @@ defmodule InfluxElixir.Client.Local.InfluxQLWhere do
           do: InfluxQLError.refuse("a duration in arithmetic with the time")
 
         if {:raw, "now()"} not in tokens, do: negated_time(tokens, nil)
-        {tokens |> InfluxQLSql.rewrite(tags, []) |> Enum.join(" "), []}
+
+        {tokens
+         |> InfluxQLSql.drop_unary_plus([])
+         |> InfluxQLSql.rewrite(tags, [])
+         |> Enum.join(" "), []}
     end
   end
 
   # A minus sign before `time` is the planning error of `-1 * time` (verified), not the
   # SQL engine's broken connection.
   defp negated_time([{:raw, "-"}, token | _more] = [_minus | rest], previous)
-       when previous in [nil, "(", "+", "-", "*", "/", :op] do
+       when previous in [nil, "(", ",", "+", "-", "*", "/", :op] do
     if InfluxQLTokens.time?(token),
       do:
         throw(

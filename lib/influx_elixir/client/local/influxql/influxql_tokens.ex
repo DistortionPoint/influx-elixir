@@ -591,7 +591,7 @@ defmodule InfluxElixir.Client.Local.InfluxQLTokens do
   defp unary_sign?([{:op, _op} | _before]), do: true
 
   defp unary_sign?([{:raw, word} | _before]),
-    do: String.upcase(word) in ["(", "AND", "OR", "+", "-", "*", "/"]
+    do: String.upcase(word) in ["(", ",", "AND", "OR", "+", "-", "*", "/"]
 
   defp unary_sign?(_operand), do: false
 

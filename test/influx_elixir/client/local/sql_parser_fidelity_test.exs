@@ -14,6 +14,7 @@ defmodule InfluxElixir.Client.Local.SQLParserFidelityTest do
 
   alias InfluxElixir.Client.Local.{
     InfluxQLRegex,
+    InfluxQLSql,
     InfluxQLText,
     InfluxQLTimeExpr,
     InfluxQLTransform,
@@ -2874,6 +2875,54 @@ defmodule InfluxElixir.Client.Local.SQLParserFidelityTest do
                )
 
       assert group_by_order_dot_err =~ "Parsing Error: Nom(\"ORDER.x\", Tag)"
+
+      assert {:ok, [%{"iox::measurement" => "m", "v" => 20}]} =
+               Local.query_influxql(
+                 conn,
+                 "SELECT v FROM m WHERE +time = '2024-01-01T00:00:00Z' AND host = 'a'",
+                 database: "test_db"
+               )
+
+      assert [
+               {:ident, "f"},
+               {:raw, "("},
+               {:number, "1"},
+               {:raw, ","},
+               {:number, "2"},
+               {:raw, ")"}
+             ] =
+               InfluxQLSql.drop_unary_plus(
+                 [
+                   {:ident, "f"},
+                   {:raw, "("},
+                   {:number, "1"},
+                   {:raw, ","},
+                   {:raw, "+"},
+                   {:number, "2"},
+                   {:raw, ")"}
+                 ],
+                 []
+               )
+
+      assert {:error, %{status: 400, body: atan2_neg_str_err}} =
+               Local.query_influxql(
+                 conn,
+                 "SELECT v FROM m WHERE atan2(1, -'x') > 0",
+                 database: "test_db"
+               )
+
+      assert atan2_neg_str_err =~
+               "unexpected unary expression: expected literal integer, float, duration, field, function or parenthesis at pos 35"
+
+      assert {:error, %{status: 400, body: atan2_neg_time_err}} =
+               Local.query_influxql(
+                 conn,
+                 "SELECT v FROM m WHERE atan2(1, -time) > 0",
+                 database: "test_db"
+               )
+
+      assert atan2_neg_time_err =~
+               "Error during planning: Cannot coerce arithmetic expression Int64 * Timestamp(ns) to valid types"
     end
   end
 end

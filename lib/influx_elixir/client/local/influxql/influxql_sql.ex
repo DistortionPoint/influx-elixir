@@ -113,7 +113,7 @@ defmodule InfluxElixir.Client.Local.InfluxQLSql do
   defp unary_plus_before?([]), do: true
   defp unary_plus_before?([{:op, _op} | _more]), do: true
 
-  defp unary_plus_before?([{:raw, prev} | _more]) when prev in ["(", "+", "-", "*", "/"],
+  defp unary_plus_before?([{:raw, prev} | _more]) when prev in ["(", ",", "+", "-", "*", "/"],
     do: true
 
   defp unary_plus_before?(_acc), do: false
