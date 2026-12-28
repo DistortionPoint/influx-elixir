@@ -473,7 +473,7 @@ defmodule InfluxElixir.Client.Local.InfluxQLTokens do
   defp operand_end?(_token), do: false
 
   @spec connective?(binary()) :: boolean()
-  defp connective?(text), do: Regex.match?(~q/^(?:AND|OR)(?![\w])/i, text)
+  defp connective?(text), do: Regex.match?(~q/^(?:AND|OR)(?![\w$.])/i, text)
 
   # An integer literal fits the unsigned 64-bit range, a negated one the
   # signed range; a number with a fraction has no range.
@@ -501,7 +501,7 @@ defmodule InfluxElixir.Client.Local.InfluxQLTokens do
   @spec word_token(binary(), binary(), binary(), list()) ::
           {:ok, list()} | {:syntax_error, atom(), binary()} | {:error, binary()}
   defp word_token("NOT", word, rest, acc) do
-    if Regex.match?(~q/^\s*(?!(?:AND|OR)\b)[A-Za-z_0-9."']/i, rest),
+    if Regex.match?(~q/^\s*(?!(?:AND|OR)(?![\w$.]))[A-Za-z_0-9."']/i, rest),
       do: {:syntax_error, :nom, InfluxQLLex.trim_blanks(rest)},
       else: operand_token({:ident, word}, rest, acc)
   end

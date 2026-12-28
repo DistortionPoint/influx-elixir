@@ -13,7 +13,7 @@ defmodule InfluxElixir.Client.Local.InfluxQLShowCondition do
   alias InfluxElixir.Client.Local.{InfluxQLCheck, InfluxQLLex, InfluxQLText}
   alias InfluxElixir.Client.Local.InfluxQLShowText, as: Text
 
-  @cond_end ~q/(?<![\w$.])(?:(?:LIMIT|OFFSET|SLIMIT|SOFFSET|GROUP|ORDER)(?![\w$.])|fill\s*\()|;/i
+  @cond_end ~q/(?<![\w$.])(?:(?:LIMIT|OFFSET|SLIMIT|SOFFSET|GROUP|ORDER)(?![\w$.])|(?:fill|tz)\s*\()|;/i
 
   # ---- WHERE ------------------------------------------------------------------
 
@@ -45,17 +45,17 @@ defmodule InfluxElixir.Client.Local.InfluxQLShowCondition do
     @cond_end
     |> Regex.scan(tail, return: :index)
     |> Enum.find_value(ctx.size, fn [{at, _size}] ->
-      if binary_part(tail, at, 1) == ";" or (at == 0 and not fill_at?(tail, 0)) or
+      if binary_part(tail, at, 1) == ";" or (at == 0 and not call_clause_at?(tail, 0)) or
            InfluxQLCheck.clause_position?(tail, at),
          do: from + at
     end)
   end
 
-  defp fill_at?(tail, at) do
+  defp call_clause_at?(tail, at) do
     tail
     |> binary_part(at, byte_size(tail) - at)
     |> String.downcase()
-    |> String.starts_with?("fill")
+    |> String.starts_with?(["fill", "tz"])
   end
 
   defp condition(ctx, text, {at, from, to}, spec) do
@@ -70,7 +70,8 @@ defmodule InfluxElixir.Client.Local.InfluxQLShowCondition do
 
     checks = [
       lexer,
-      InfluxQLCheck.check_where(ctx.raw, at, masked_rest, text)
+      InfluxQLCheck.check_where(ctx.raw, at, masked_rest, text),
+      InfluxQLCheck.check_where_call(ctx.raw, at, masked_rest, text)
     ]
 
     case InfluxQLCheck.settle(checks, ctx.clean) do

@@ -3326,7 +3326,13 @@ defmodule InfluxElixir.Contract.InfluxQLDefectCases do
         "error in InfluxQL statement: parsing error: invalid InfluxQL statement at pos 0. Parsing Error: Nom(\"SELECT\\u{b}usage FROM ~p1\", Tag)"}},
       {"SHOW(x)",
        {:error, 400,
-        "error in InfluxQL statement: parsing error: invalid InfluxQL statement at pos 0. Parsing Error: Nom(\"(x)\", Many1)"}}
+        "error in InfluxQL statement: parsing error: invalid InfluxQL statement at pos 0. Parsing Error: Nom(\"(x)\", Many1)"}},
+      {"show tag values from ~p1 with key = host where usage(nosuch == 'x' or region = 'eu') and host = 'h1'",
+       {:error, 400,
+        "error in InfluxQL statement: parsing error: invalid InfluxQL statement at pos 0. Parsing Failure: Nom(\"== 'x' or region = 'eu') and host = 'h1'\", Char)"}},
+      {"show tag values from ~p1 with key = host where usage(nosuch > = 1)",
+       {:error, 400,
+        "error in InfluxQL statement: parsing error: invalid InfluxQL statement at pos 0. Parsing Failure: Nom(\"> = 1)\", Char)"}}
     ]
   end
 
@@ -3419,12 +3425,6 @@ defmodule InfluxElixir.Contract.InfluxQLDefectCases do
       {"select usage from ~p1 where (usage * ) and n",
        {:error, 400,
         "error in InfluxQL statement: parsing error: invalid InfluxQL statement at pos 22. Parsing Error: Nom(\"where (usage * ) and n\", Tag)"}},
-      {"show tag values from ~p1 with key = host where usage(nosuch == 'x' or region = 'eu') and host = 'h1'",
-       {:error, 400,
-        "error in InfluxQL statement: parsing error: invalid InfluxQL statement at pos 0. Parsing Failure: Nom(\"== 'x' or region = 'eu') and host = 'h1'\", Char)"}},
-      {"show tag values from ~p1 with key = host where usage(nosuch > = 1)",
-       {:error, 400,
-        "error in InfluxQL statement: parsing error: invalid InfluxQL statement at pos 0. Parsing Failure: Nom(\"> = 1)\", Char)"}},
       {"show tag values from ~p1 with key = host where n > 1 and\rn < 5",
        {:error, 400,
         "error in InfluxQL statement: parsing error: invalid InfluxQL statement at pos 53. Parsing Error: Nom(\"and\\rn < 5\", Tag)"}},
@@ -3545,10 +3545,6 @@ defmodule InfluxElixir.Contract.InfluxQLDefectCases do
       "select mean((usage * )) from ~p1" =>
         "unsupported InfluxQL (a parenthesised argument of a call): mean((usage * ))",
       "select usage from ~p1 where (usage * ) and n" => "unsupported InfluxQL WHERE: * ) and n",
-      "show tag values from ~p1 with key = host where usage(nosuch == 'x' or region = 'eu') and host = 'h1'" =>
-        "unsupported InfluxQL WHERE: = 'x' or region = 'eu') and host = 'h1'",
-      "show tag values from ~p1 with key = host where usage(nosuch > = 1)" =>
-        "unsupported InfluxQL WHERE:  = 1)",
       "show tag values from ~p1 with key = host where n > 1 and\rn < 5" =>
         "unsupported InfluxQL (a carriage return after a keyword in a SHOW statement)",
       "show measurements\rlimit 1" =>

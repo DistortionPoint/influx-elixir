@@ -120,16 +120,23 @@ defmodule InfluxElixir.Client.Local.InfluxQLArgs do
   def item_leftover(text) do
     case expression(text, InfluxQLLex.skip_blanks(text, 0), :select) do
       {:ok, stop} ->
-        at = InfluxQLLex.skip_blanks(text, stop)
-        <<_before::binary-size(at), rest::binary>> = text
-
-        if Regex.match?(~r/\AAS(?![\w])/i, rest),
-          do: alias_leftover(text, at, rest),
-          else: operand_leftover(at, rest)
+        item_tail_leftover(text, stop)
 
       _reads_whole_or_unknown ->
-        nil
+        case Regex.run(~r/\A[ \t\r\n]*\/(?:[^\/\\]|\\.)+\//s, text, return: :index) do
+          [{0, stop}] -> item_tail_leftover(text, stop)
+          nil -> nil
+        end
     end
+  end
+
+  defp item_tail_leftover(text, stop) do
+    at = InfluxQLLex.skip_blanks(text, stop)
+    <<_before::binary-size(at), rest::binary>> = text
+
+    if Regex.match?(~r/\AAS(?![\w])/i, rest),
+      do: alias_leftover(text, at, rest),
+      else: operand_leftover(at, rest)
   end
 
   defp operand_leftover(at, rest) do
@@ -150,7 +157,7 @@ defmodule InfluxElixir.Client.Local.InfluxQLArgs do
          <<_before::binary-size(after_alias), tail::binary>> = text,
          trimmed = InfluxQLLex.trim_blanks(tail),
          true <-
-           Regex.match?(~r/\A[A-Za-z0-9_'"\[\]{}~\\@?`$#:|^&*%+\-\/=<>!.\x80-\xFF]/, trimmed) do
+           Regex.match?(~r/\A[A-Za-z0-9_'"()\[\]{}~\\@?`$#:|^&*%+\-\/=<>!.\x80-\xFF]/, trimmed) do
       after_alias + byte_size(tail) - byte_size(trimmed)
     else
       _no_leftover -> nil

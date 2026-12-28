@@ -2511,7 +2511,8 @@ defmodule InfluxElixir.Client.Local.SQLParserFidelityTest do
                  database: "test_db"
                )
 
-      assert show_fill_call_err =~ "unsupported InfluxQL (fill() in a WHERE)"
+      assert show_fill_call_err =~
+               "invalid expression, the only valid function calls are 'now' with no arguments, date_part(<literal>, time), or scalar math functions at pos 24"
 
       assert {:ok, []} =
                Local.query_influxql(
@@ -3041,6 +3042,65 @@ defmodule InfluxElixir.Client.Local.SQLParserFidelityTest do
                )
 
       assert insert_with_str_err =~ "Expected: AS, found: X"
+
+      assert {:error, %{status: 400, body: show_where_call_args_err}} =
+               Local.query_influxql(
+                 conn,
+                 "SHOW MEASUREMENTS WHERE abs(1 2) = 1",
+                 database: "test_db"
+               )
+
+      assert show_where_call_args_err =~
+               ~S[invalid InfluxQL statement at pos 0. Parsing Failure: Nom("2) = 1", Char)]
+
+      assert {:error, %{status: 400, body: show_where_tz_err}} =
+               Local.query_influxql(
+                 conn,
+                 "SHOW MEASUREMENTS WHERE host = 'a' tz('UTC')",
+                 database: "test_db"
+               )
+
+      assert show_where_tz_err =~
+               ~S[invalid InfluxQL statement at pos 35. Parsing Error: Nom("tz('UTC')", Tag)]
+
+      assert {:error, %{status: 400, body: regex_alias_leftover_err}} =
+               Local.query_influxql(
+                 conn,
+                 "SELECT /u/ AS a x FROM u_ord",
+                 database: "test_db"
+               )
+
+      assert regex_alias_leftover_err =~ "invalid InfluxQL statement at pos 0"
+
+      assert {:error, %{status: 400, body: regex_reserved_alias_leftover_err}} =
+               Local.query_influxql(
+                 conn,
+                 "SELECT /u/ AS limit x FROM u_ord",
+                 database: "test_db"
+               )
+
+      assert regex_reserved_alias_leftover_err =~
+               "invalid field alias, expected identifier at pos 13"
+
+      assert {:error, %{status: 400, body: where_limit_fill_cr_err}} =
+               Local.query_influxql(
+                 conn,
+                 "SELECT i FROM u_ord WHERE i > 1 AND fill\r(1) > 2",
+                 database: "test_db"
+               )
+
+      assert where_limit_fill_cr_err =~
+               "unsupported InfluxQL (a carriage return after fill, tz or a fill() option)"
+
+      assert {:error, %{status: 400, body: where_not_and_dot_err}} =
+               Local.query_influxql(
+                 conn,
+                 "SELECT i FROM u_ord WHERE not AND.x = 1",
+                 database: "test_db"
+               )
+
+      assert where_not_and_dot_err =~
+               ~S[invalid InfluxQL statement at pos 30. Parsing Error: Nom("AND.x = 1", Tag)]
     end
   end
 end
