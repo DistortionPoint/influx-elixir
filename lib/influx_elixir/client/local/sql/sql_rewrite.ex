@@ -240,11 +240,11 @@ defmodule InfluxElixir.Client.Local.SQLRewrite do
   @spec drop_name([token()]) :: [token()]
   defp drop_name(tokens) do
     case Enum.drop_while(tokens, &space?/1) do
-      [{kind, _name}, {:symbol, "."} | rest] when kind in [:word, :quoted, :string] ->
-        drop_name(rest)
-
       [{kind, _name} | rest] when kind in [:word, :quoted, :string] ->
-        [{:space, " "} | rest]
+        case Enum.drop_while(rest, &space?/1) do
+          [{:symbol, "."} | more] -> drop_name(more)
+          _other -> [{:space, " "} | rest]
+        end
 
       other ->
         other
@@ -544,14 +544,22 @@ defmodule InfluxElixir.Client.Local.SQLRewrite do
   end
 
   @spec name_parts([token()], [token()], [token()]) :: {:ok, [token()], [token()]} | :error
-  defp name_parts([{:symbol, "."}, {kind, _text} = part | rest], acc, blank)
-       when kind in [:word, :quoted],
-       do: name_parts(rest, [part, {:symbol, "."} | acc], blank)
+  defp name_parts(tokens, acc, blank) do
+    case Enum.drop_while(tokens, &space?/1) do
+      [{:symbol, "."} | after_dot] ->
+        case Enum.drop_while(after_dot, &space?/1) do
+          [{kind, _text} = part | rest] when kind in [:word, :quoted] ->
+            name_parts(rest, [part, {:symbol, "."} | acc], blank)
 
-  defp name_parts(rest, acc, blank) do
-    case Enum.drop_while(rest, &space?/1) do
-      [{:symbol, ")"} | more] -> {:ok, blank ++ Enum.reverse(acc), more}
-      _other -> :error
+          _other ->
+            :error
+        end
+
+      [{:symbol, ")"} | more] ->
+        {:ok, blank ++ Enum.reverse(acc), more}
+
+      _other ->
+        :error
     end
   end
 

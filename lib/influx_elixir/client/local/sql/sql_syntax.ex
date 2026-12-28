@@ -541,7 +541,7 @@ defmodule InfluxElixir.Client.Local.SQLSyntax do
     do: rest |> object_name() |> update_alias() |> update_set() |> dml_where()
 
   defp dml_expressions([{:word, _p, "DELETE", _l, _c}, {:word, _q, "FROM", _l2, _c2} | rest]),
-    do: rest |> object_name() |> dml_where()
+    do: rest |> object_name() |> update_alias() |> dml_where()
 
   defp dml_expressions(_tokens), do: throw(:bail)
 
@@ -576,11 +576,10 @@ defmodule InfluxElixir.Client.Local.SQLSyntax do
 
   defp value_rows(tokens), do: fail("(", tokens)
 
-  defp update_alias([{:word, _p, "SET", _l, _c} | _rest] = tokens), do: tokens
+  defp update_alias([{:word, _p, upper, _l, _c} | _rest] = tokens) when upper in @table_reserved,
+    do: tokens
 
-  defp update_alias([{:word, _p, "AS", _l, _c}, {kind, _q, _u, _l2, _c2} | rest])
-       when kind in [:word, :quoted, :string],
-       do: rest
+  defp update_alias([{:word, _p, "AS", _l, _c} | rest]), do: alias_name(rest)
 
   defp update_alias([{kind, _p, _u, _l, _c} | rest]) when kind in [:word, :quoted, :string],
     do: rest
@@ -806,7 +805,7 @@ defmodule InfluxElixir.Client.Local.SQLSyntax do
 
   @spec dml_statement(tokens()) :: :ok | {:error, SQLError.t()}
   defp dml_statement([{:word, _p, "DELETE", _l, _c}, {:word, _q, "FROM", _l2, _c2} | rest]) do
-    rest |> delete_target() |> delete_where()
+    rest |> delete_target() |> update_alias() |> delete_where()
     :ok
   catch
     {:syntax, expected, token} -> {:error, parser_error(expected, token)}
@@ -822,7 +821,7 @@ defmodule InfluxElixir.Client.Local.SQLSyntax do
 
   # `UPDATE t SET` wants the column it assigns: a `;` or the end of the text is not one.
   defp dml_statement([{:word, _p, "UPDATE", _l, _c} | rest]) do
-    case object_name(rest) do
+    case rest |> object_name() |> update_alias() do
       [{:word, _q, "SET", _l2, _c2}, token | _more] when SQLDdl.is_end_of(token) ->
         {:error, parser_error("identifier", token)}
 
@@ -960,7 +959,7 @@ defmodule InfluxElixir.Client.Local.SQLSyntax do
          {:word, _q, "AS", _l2, _c2},
          {:symbol, _s, "(", _l3, _c3} | rest
        ])
-       when kind in [:word, :quoted] do
+       when kind in [:word, :quoted, :string] do
     case rest |> query() |> close_paren() do
       [{:symbol, _t, ",", _l4, _c4} | more] -> common_tables(more)
       after_tables -> after_tables
@@ -970,15 +969,16 @@ defmodule InfluxElixir.Client.Local.SQLSyntax do
   defp common_tables([{:word, _p, "RECURSIVE", _l, _c} | _rest]), do: throw(:bail)
 
   defp common_tables([{kind, _p, _u, _l, _c}, {:symbol, _q, "(", _l2, _c2} | _rest])
-       when kind in [:word, :quoted],
+       when kind in [:word, :quoted, :string],
        do: throw(:bail)
 
   defp common_tables([{kind, _p, _u, _l, _c}, {:word, _q, "AS", _l2, _c2} | rest])
-       when kind in [:word, :quoted],
+       when kind in [:word, :quoted, :string],
        do: fail("(", rest)
 
-  defp common_tables([{kind, _p, _u, _l, _c} | _rest] = tokens) when kind in [:word, :quoted],
-    do: fail("AS", tl(tokens))
+  defp common_tables([{kind, _p, _u, _l, _c} | _rest] = tokens)
+       when kind in [:word, :quoted, :string],
+       do: fail("AS", tl(tokens))
 
   defp common_tables(tokens), do: fail("identifier", tokens)
 
@@ -1261,7 +1261,7 @@ defmodule InfluxElixir.Client.Local.SQLSyntax do
   defp alias_columns([{:symbol, _p, "(", _l, _c} | rest]), do: column_names(rest)
   defp alias_columns(tokens), do: tokens
 
-  defp column_names([{kind, _p, _u, _l, _c} | rest]) when kind in [:word, :quoted] do
+  defp column_names([{kind, _p, _u, _l, _c} | rest]) when kind in [:word, :quoted, :string] do
     case rest do
       [{:symbol, _q, ",", _l2, _c2} | more] -> column_names(more)
       _end -> close_paren(rest)

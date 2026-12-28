@@ -2983,6 +2983,64 @@ defmodule InfluxElixir.Client.Local.SQLParserFidelityTest do
 
       assert u_fold_gap_err =~
                "two IN lists (or an IN and a NOT IN list) of one operand under a NOT or inside an expression"
+
+      assert {:ok, [%{"i" => 10}, %{"i" => 20}]} =
+               Local.query_sql(
+                 conn,
+                 "WITH 'cte' AS (SELECT i FROM u_ord) SELECT i FROM cte ORDER BY i",
+                 database: "test_db"
+               )
+
+      assert :ok =
+               Local.check_sql("SELECT * FROM u_ord AS a ('u', 'i')")
+
+      assert {:error, %{status: 400, body: into_spaced_dot_err}} =
+               Local.query_sql(
+                 conn,
+                 "SELECT i INTO iox . target_tbl FROM (iox . u_ord)",
+                 database: "test_db"
+               )
+
+      assert into_spaced_dot_err =~ "Error during planning: DDL not supported: CreateMemoryTable"
+
+      assert {:error, %{status: 400, body: update_alias_set_eof_err}} =
+               Local.check_sql("UPDATE u_ord AS a SET")
+
+      assert update_alias_set_eof_err =~ "Expected: identifier, found: EOF"
+
+      assert {:error, %{status: 400, body: update_implicit_alias_set_eof_err}} =
+               Local.check_sql("UPDATE u_ord a SET")
+
+      assert update_implicit_alias_set_eof_err =~ "Expected: identifier, found: EOF"
+
+      assert {:error, %{status: 400, body: delete_alias_where_eof_err}} =
+               Local.check_sql("DELETE FROM u_ord AS a WHERE")
+
+      assert delete_alias_where_eof_err =~ "Expected: an expression, found: EOF"
+
+      assert {:error, %{status: 400, body: delete_implicit_alias_where_eof_err}} =
+               Local.check_sql("DELETE FROM u_ord a WHERE")
+
+      assert delete_implicit_alias_where_eof_err =~ "Expected: an expression, found: EOF"
+
+      assert {:error, %{status: 400, body: update_as_eof_err}} =
+               Local.check_sql("UPDATE u_ord AS")
+
+      assert update_as_eof_err =~ "Expected: an identifier after AS, found: EOF"
+
+      assert {:error, %{status: 400, body: delete_as_eof_err}} =
+               Local.check_sql("DELETE FROM u_ord AS")
+
+      assert delete_as_eof_err =~ "Expected: an identifier after AS, found: EOF"
+
+      assert {:error, %{status: 400, body: insert_with_str_err}} =
+               Local.query_sql(
+                 conn,
+                 "INSERT INTO u_ord WITH 'cte' X",
+                 database: "test_db"
+               )
+
+      assert insert_with_str_err =~ "Expected: AS, found: X"
     end
   end
 end

@@ -216,7 +216,7 @@ defmodule InfluxElixir.Client.Local.SQLDmlInsert do
   defp with_head([{:word, _p, "RECURSIVE", _l, _c} | _rest]),
     do: {:refuse, "a WITH the double does not read"}
 
-  defp with_head([{kind, _p, _name, _l, _c} | rest]) when kind in [:word, :quoted] do
+  defp with_head([{kind, _p, _name, _l, _c} | rest]) when kind in [:word, :quoted, :string] do
     case rest do
       [{:word, _p2, "AS", _l2, _c2}, {:symbol, "(", _u, _l3, _c3} | _more] ->
         {:ok, {:unmodelled, "an insert whose source is a WITH"}, []}
