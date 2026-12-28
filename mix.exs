@@ -1,7 +1,7 @@
 defmodule InfluxElixir.MixProject do
   use Mix.Project
 
-  @version "0.1.87"
+  @version "0.1.88"
   @source_url "https://github.com/DistortionPoint/influx-elixir"
 
   def project do

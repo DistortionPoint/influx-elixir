@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.88] - 2026-12-28
+
 ### Fixed
 - **`Client.Local.InfluxQLShowCondition` (`@cond_end`, `condition_end/2`, and `condition/4`) omitted `InfluxQLCheck.check_where_call/4` on `SHOW ... WHERE` clauses (`SHOW MEASUREMENTS WHERE fill(1) = 1`, `SHOW MEASUREMENTS WHERE abs(1 2) = 1`, `SHOW TAG VALUES FROM m WITH KEY = host WHERE usage(nosuch > = 1)`) and did not terminate `SHOW ... WHERE` conditions before a clause-position `tz(...)` (`SHOW MEASUREMENTS WHERE host = 'a' tz('UTC')`), `Client.Local.InfluxQLArgs` (`item_leftover/1` and `alias_leftover/3`) did not detect trailing leftover tokens after an aliased regular-expression column (`SELECT /u/ AS a x FROM m`, `SELECT /u/ AS "a" x FROM m`) or parenthesized leftover tokens after an alias (`SELECT v AS a (1) FROM m`), `Client.Local.InfluxQLBlanks.condition_stages/1` only checked `InfluxQLCheck.clause_position?/2` for `tz` and `fill` rather than all `:end` clause keywords, and `Client.Local.InfluxQLTokens` (`connective?/1` and `word_token("NOT", ...)`) used `\b` / `(?![\w])` instead of `(?![\w$.])` (`SELECT i FROM m WHERE not AND.x = 1`).**
   `InfluxQLShowCondition` now runs `InfluxQLCheck.check_where_call/4` in `condition/4` and includes `tz\s*\(` in `@cond_end` and `call_clause_at?/2`; `InfluxQLArgs.item_leftover/1` falls back to matching leading `/.../` regex items via `item_tail_leftover/2` and includes `()` in `alias_leftover/3`; `InfluxQLBlanks.condition_stages/1` requires `InfluxQLCheck.clause_position?/2` for every non-`WHERE` stage; and `InfluxQLTokens` uses `(?![\w$.])` for `AND` / `OR` boundaries in `connective?/1` and `word_token("NOT", ...)`.
